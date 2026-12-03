@@ -88,6 +88,7 @@ export type DocumentPreflight = {
   colorSpaces: ColorSpaceInfo[]
   spotColors: SpotColorInfo[]
   processColors: string[]
+  cropMarks: boolean
   scannedPages: number
   totalPages: number
   warnings: string[]
@@ -177,7 +178,7 @@ export type ExtractVectorPathsRequest = {
   separationNames: string[]
 }
 
-export type SeparationExportSelection = { name: string; kind: "spot" | "process" }
+export type SeparationExportSelection = { name: string; kind: "spot" | "process" | "crop-marks" }
 
 export type ExportSeparationRequest = {
   type: "EXPORT_WITHOUT_SEPARATIONS"

@@ -1,4 +1,5 @@
 import * as mupdf from "mupdf"
+import { removeCropMarks } from "./crop-marks"
 import type { SeparationExportSelection } from "./messages"
 import { nameAt, walkPdfObjects } from "./pdf-objects"
 import { removeProcessPlate } from "./process-plate-export"
@@ -136,6 +137,7 @@ export function exportWithoutSeparations(bytes: ArrayBuffer, plates: SeparationE
   const uniquePlates = [...new Map(plates.map((plate) => [plate.kind + ":" + plate.name, plate])).values()]
   if (uniquePlates.length === 0) throw new Error("Select at least one plate.")
   const orderedPlates = [
+    ...uniquePlates.filter((plate) => plate.kind === "crop-marks"),
     ...uniquePlates.filter((plate) => plate.kind === "spot"),
     ...uniquePlates.filter((plate) => plate.kind === "process"),
   ]
@@ -149,7 +151,9 @@ export function exportWithoutSeparations(bytes: ArrayBuffer, plates: SeparationE
 
     for (const { name, kind } of orderedPlates) {
       try {
-        if (kind === "spot") {
+        if (kind === "crop-marks") {
+          removeCropMarks(document)
+        } else if (kind === "spot") {
           removeSpotPlate(document, trailer, name)
         } else {
           const channel = PROCESS_PLATES.indexOf(name)

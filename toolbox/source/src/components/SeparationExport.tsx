@@ -44,15 +44,17 @@ export function SeparationExport({
   const spotPlates = preflight.spotColors
     .filter((spot) => spot.status === "used")
     .map(({ name }) => ({ name, kind: "spot" as const }))
+  const marks: SeparationExportSelection[] = preflight.cropMarks ? [{ name: "Crop marks", kind: "crop-marks" }] : []
   const groups = [
     { label: "Process", plates: processPlates },
     { label: "Spot and technical inks", plates: spotPlates },
+    { label: "Printer’s marks", plates: marks },
   ]
   const selectedKeys = new Set(selection.map(selectionKey))
   const working = result.status === "working"
   const currentResult = result.status !== "idle" && result.plates === selection ? result : null
 
-  if (!processPlates.length && !spotPlates.length) return null
+  if (!groups.some(({ plates }) => plates.length > 0)) return null
 
   return (
     <form

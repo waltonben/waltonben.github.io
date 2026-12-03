@@ -1,4 +1,5 @@
 import * as mupdf from "mupdf"
+import { hasCropMarks } from "./crop-marks"
 import type {
   ColorModel,
   ColorSpaceInfo,
@@ -448,6 +449,8 @@ export function preflightPdf(
       .sort((a, b) => b.occurrences - a.occurrences),
     spotColors: serializedSpots,
     processColors: hasCmyk ? ["Cyan", "Magenta", "Yellow", "Black"] : [],
+    cropMarks: [...colorSpaces.values()].some(({ name }) => parseSeparationName(name).names.includes("All"))
+      && hasCropMarks(document, scannedPages),
     scannedPages,
     totalPages,
     warnings,

@@ -98,7 +98,7 @@ export function readContent(object: mupdf.PDFObject) {
 
 export function editPages(
   document: mupdf.PDFDocument,
-  edit: (bytes: Uint8Array, resources: mupdf.PDFObject) => Uint8Array | null,
+  edit: (bytes: Uint8Array, resources: mupdf.PDFObject, page: mupdf.PDFObject) => Uint8Array | null,
 ) {
   for (let index = 0; index < document.countPages(); index += 1) {
     const page = document.findPage(index)
@@ -106,7 +106,7 @@ export function editPages(
     const contents = page.get("Contents")
     try {
       if (!contents.isArray() && !contents.isStream()) continue
-      const updated = edit(readContent(contents), resources)
+      const updated = edit(readContent(contents), resources, page)
       if (updated) {
         const stream = document.addStream(updated, {})
         try {
