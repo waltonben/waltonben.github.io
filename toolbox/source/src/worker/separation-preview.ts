@@ -89,7 +89,7 @@ export function createSeparationPreviewCache(
     mupdf.Matrix.scale(renderScale, renderScale),
     mupdf.Matrix.rotate(rotation),
   )
-  const process = renderProcessPlates(page, matrix, true)
+  const process = renderProcessPlates(page, matrix, { withAlpha: true })
   const spots = new Map<string, SpotPlate>()
 
   try {

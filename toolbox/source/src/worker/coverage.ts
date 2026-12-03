@@ -39,26 +39,31 @@ function isNonProcessNamedSeparation(colorSpace: mupdf.ColorSpace | null) {
   )
 }
 
-function convertNamedProcessColor(colorSpace: mupdf.ColorSpace, color: number[]) {
-  const names = parseSeparationName(colorSpace.getName()).names
+function convertNamedProcessColor(
+  colorSpace: mupdf.ColorSpace,
+  color: number[],
+  includeRegistration: boolean,
+) {
+  const names = parseSeparationName(colorSpace.getName()).names.map((name) => name.trim().toLowerCase())
   if (
     names.length === 0 ||
-    names.some((name) => !PROCESS_SEPARATION_NAMES.has(name.trim().toLowerCase()))
+    names.some((name) => !PROCESS_SEPARATION_NAMES.has(name)) ||
+    (!includeRegistration && names.every((name) => name === "all" || name === "none"))
   ) {
     return null
   }
 
   const cmyk = [0, 0, 0, 0]
   names.forEach((name, componentIndex) => {
-    const normalizedName = name.trim().toLowerCase()
     const tint = Math.min(1, Math.max(0, color[componentIndex] ?? 0))
-    if (normalizedName === "all") {
+    if (name === "all") {
+      if (!includeRegistration) return
       for (let channel = 0; channel < cmyk.length; channel += 1) {
         cmyk[channel] = Math.max(cmyk[channel], tint)
       }
       return
     }
-    const channel = PROCESS_CHANNELS.get(normalizedName)
+    const channel = PROCESS_CHANNELS.get(name)
     if (channel !== undefined) cmyk[channel] = Math.max(cmyk[channel], tint)
   })
   return cmyk
@@ -93,7 +98,7 @@ function releaseBorrowedShade(shade: mupdf.Shade) {
 export function renderProcessPlates(
   page: mupdf.Page,
   matrix: mupdf.Matrix,
-  withAlpha = false,
+  { withAlpha = false, includeRegistration = true } = {},
 ) {
   const pixmap = new mupdf.Pixmap(
     mupdf.ColorSpace.DeviceCMYK,
@@ -115,7 +120,7 @@ export function renderProcessPlates(
     let paintColorSpace = colorSpace
     let paintColor = color
     if (isNamedSeparation(colorSpace)) {
-      const convertedColor = convertNamedProcessColor(colorSpace, color)
+      const convertedColor = convertNamedProcessColor(colorSpace, color, includeRegistration)
       if (!convertedColor) return
       paintColorSpace = mupdf.ColorSpace.DeviceCMYK
       paintColor = convertedColor
@@ -309,14 +314,42 @@ function channelCoverage(
   sum: number,
   denominator: number,
   pageAreaSquareMillimetres: number,
+  hasArtworkInk = sum > 0,
 ): InkCoverageChannel {
   const coveragePercent = roundedPercent((sum / denominator) * 100)
   return {
     name,
     kind,
     coveragePercent,
+    hasArtworkInk,
     solidAreaSquareMillimetres:
       Math.round(pageAreaSquareMillimetres * (coveragePercent / 100) * 10) / 10,
+  }
+}
+
+function processArtworkChannels(page: mupdf.Page, matrix: mupdf.Matrix) {
+  const artwork = renderProcessPlates(page, matrix, { includeRegistration: false })
+  try {
+    const pixels = artwork.getPixels()
+    const components = artwork.getNumberOfComponents()
+    const present = [false, false, false, false]
+    const width = artwork.getWidth()
+    const height = artwork.getHeight()
+    const stride = artwork.getStride()
+    for (let y = 0; y < height; y += 1) {
+      let offset = y * stride
+      for (let x = 0; x < width; x += 1) {
+        for (let channel = 0; channel < 4; channel += 1) {
+          if (pixels[offset + channel] === 0 || present[channel]) continue
+          present[channel] = true
+          if (present.every(Boolean)) return present
+        }
+        offset += components
+      }
+    }
+    return present
+  } finally {
+    artwork.destroy()
   }
 }
 
@@ -336,6 +369,10 @@ export function calculateInkCoverage(
 
   try {
     if (preflight.processColors.length > 0) {
+      const hasRegistration = preflight.totalPages === 1 && preflight.colorSpaces.some(({ name }) =>
+        parseSeparationName(name).names.some((ink) => ink.toLowerCase() === "all"),
+      )
+      const artworkChannels = hasRegistration ? processArtworkChannels(page, matrix) : undefined
       const process = renderProcessPlates(page, matrix)
       try {
         const pixels = process.getPixels()
@@ -353,7 +390,7 @@ export function calculateInkCoverage(
         const denominator = 255 * process.getWidth() * process.getHeight()
         preflight.processColors.forEach((name, index) => {
           channels.push(
-            channelCoverage(name, "process", sums[index], denominator, pageAreaSquareMillimetres),
+            channelCoverage(name, "process", sums[index], denominator, pageAreaSquareMillimetres, artworkChannels?.[index]),
           )
         })
       } finally {

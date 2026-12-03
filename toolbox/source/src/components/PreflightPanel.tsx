@@ -261,7 +261,13 @@ export function PreflightPanel({
               : "Filtered plate preview. Overprint simulation remains off."}
           </p>
         )}
-        <SeparationExport preflight={preflight} result={separationExport} onExport={onExportSeparation} />
+        <SeparationExport
+          preflight={preflight}
+          coverage={coverage}
+          coveragePending={coverageStatus === "idle" || coverageStatus === "loading"}
+          result={separationExport}
+          onExport={onExportSeparation}
+        />
       </div>
 
       <div className="sidebar__section">

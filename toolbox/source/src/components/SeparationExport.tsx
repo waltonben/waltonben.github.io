@@ -1,12 +1,15 @@
 import { useId, useState } from "react"
 import type {
   DocumentPreflight,
+  InkCoverageReport,
   SeparationExportSelection,
   SeparationExportStatus,
 } from "../worker/messages"
 
 type SeparationExportProps = {
   preflight: DocumentPreflight
+  coverage: InkCoverageReport | null
+  coveragePending: boolean
   result: SeparationExportStatus
   onExport: (selection: SeparationExportSelection) => void
 }
@@ -15,11 +18,21 @@ function selectionKey({ name, kind }: SeparationExportSelection) {
   return kind + ":" + name
 }
 
-export function SeparationExport({ preflight, result, onExport }: SeparationExportProps) {
+export function SeparationExport({ preflight, coverage, coveragePending, result, onExport }: SeparationExportProps) {
   const selectId = useId()
   const [selectedKey, setSelectedKey] = useState("")
-  const processPlates = preflight.processColors.map((name) => ({ name, kind: "process" as const }))
-  const spotPlates = preflight.spotColors.map(({ name }) => ({ name, kind: "spot" as const }))
+  // Coverage currently measures the first page. A blank plate on that page
+  // may still carry ink later in a multi-page document.
+  const processPlates = preflight.processColors
+    .filter((name) => {
+      if (preflight.totalPages !== 1) return true
+      if (coveragePending) return false
+      return coverage?.channels.find((channel) => channel.name === name)?.hasArtworkInk !== false
+    })
+    .map((name) => ({ name, kind: "process" as const }))
+  const spotPlates = preflight.spotColors
+    .filter((spot) => spot.status === "used")
+    .map(({ name }) => ({ name, kind: "spot" as const }))
   const selection = [...processPlates, ...spotPlates].find((plate) => selectionKey(plate) === selectedKey)
   const working = result.status === "working"
   const currentResult = result.status !== "idle" && selectionKey(result) === selectedKey ? result : null

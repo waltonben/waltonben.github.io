@@ -10,6 +10,7 @@ const PATH_STROKES = new Set(["S", "s"])
 const PATH_BOTH = new Set(["B", "B*", "b", "b*"])
 const TEXT_PAINT = new Set(["Tj", "TJ", "'", '"'])
 const TEXT_MODE_FLAGS = [1, 2, 3, 0, 5, 6, 7, 4]
+const DEFAULT_PAINT: PaintState = { fill: false, stroke: false, textMode: 0 }
 
 function matchesColourSpace(
   space: mupdf.PDFObject,
@@ -36,11 +37,17 @@ function matchesColourSpace(
   }
 }
 
-function updateSpotContent(bytes: Uint8Array, resources: mupdf.PDFObject, matches: SpotMatch) {
+function spotEdits(
+  bytes: Uint8Array,
+  resources: mupdf.PDFObject,
+  matches: SpotMatch,
+  checkForm: (form: mupdf.PDFObject, inherited: PaintState) => void,
+  initialPaint = DEFAULT_PAINT,
+) {
   const edits: Edit[] = []
   const stack: PaintState[] = []
   const operands: Token[] = []
-  let paint: PaintState = { fill: false, stroke: false, textMode: 0 }
+  let paint = { ...initialPaint }
   const deletePaint = (token: Token, replacement: string) => edits.push({ ...token, replacement })
 
   for (const token of contentTokens(bytes)) {
@@ -96,7 +103,7 @@ function updateSpotContent(bytes: Uint8Array, resources: mupdf.PDFObject, matche
           try {
             const type = nameAt(resource, "Subtype")
             if (type === "Form" && (paint.fill || paint.stroke || paint.textMode !== 0)) {
-              throw new Error("A PDF form inherits the selected ink or a non-default text mode from its caller.")
+              checkForm(resource, paint)
             }
             if ((type === "Image" && imageMask.asBoolean() && paint.fill)
               || matchesColourSpace(space, resources, matches)) {
@@ -114,7 +121,7 @@ function updateSpotContent(bytes: Uint8Array, resources: mupdf.PDFObject, matche
     }
     operands.length = 0
   }
-  return applyContentEdits(bytes, edits)
+  return edits
 }
 
 export function stripSpotPainting(
@@ -122,6 +129,41 @@ export function stripSpotPainting(
   trailer: mupdf.PDFObject,
   matches: SpotMatch,
 ) {
+  const updatedForms = new Map<number, Uint8Array>()
+  const validatedCalls = new Map<number, Set<string>>()
+  const activeForms = new Set<number>()
+
+  // Forms can inherit a colour from the caller but never paint with it. Compare
+  // the edits on the original stream in both states before modifying shared forms.
+  const checkForm = (form: mupdf.PDFObject, inherited: PaintState) => {
+    const id = form.asIndirect()
+    const stateKey = [inherited.fill, inherited.stroke, inherited.textMode].join("/")
+    if (validatedCalls.get(id)?.has(stateKey)) return
+    if (activeForms.has(id) || activeForms.size >= 64) {
+      throw new Error("A PDF form references itself or has too many nested forms.")
+    }
+
+    const resources = form.get("Resources")
+    activeForms.add(id)
+    try {
+      const bytes = readContent(form)
+      const normal = spotEdits(bytes, resources, matches, checkForm)
+      const inheritedEdits = spotEdits(bytes, resources, matches, checkForm, inherited)
+      if (normal.length !== inheritedEdits.length || normal.some((edit, index) => {
+        const other = inheritedEdits[index]
+        return edit.start !== other.start || edit.end !== other.end || edit.replacement !== other.replacement
+      })) {
+        throw new Error("A PDF form paints differently when it inherits the selected ink or text mode.")
+      }
+      const states = validatedCalls.get(id) ?? new Set<string>()
+      states.add(stateKey)
+      validatedCalls.set(id, states)
+    } finally {
+      activeForms.delete(id)
+      resources.destroy()
+    }
+  }
+
   walkPdfObjects(trailer, (object) => {
     if (!object.isDictionary()) return
     if (nameAt(object, "Subtype") === "Type3" || nameAt(object, "Subtype") === "PS") {
@@ -140,8 +182,9 @@ export function stripSpotPainting(
       if (!object.isStream() || (nameAt(object, "Subtype") !== "Form" && pattern.asNumber() !== 1)) return
       const resources = object.get("Resources")
       try {
-        const updated = updateSpotContent(readContent(object), resources, matches)
-        if (updated) object.writeStream(updated)
+        const bytes = readContent(object)
+        const updated = applyContentEdits(bytes, spotEdits(bytes, resources, matches, checkForm))
+        if (updated) updatedForms.set(object.asIndirect(), updated)
       } finally {
         resources.destroy()
       }
@@ -149,5 +192,15 @@ export function stripSpotPainting(
       pattern.destroy()
     }
   })
-  editPages(document, (bytes, resources) => updateSpotContent(bytes, resources, matches))
+  editPages(document, (bytes, resources) =>
+    applyContentEdits(bytes, spotEdits(bytes, resources, matches, checkForm)),
+  )
+
+  if (updatedForms.size > 0) {
+    walkPdfObjects(trailer, (object) => {
+      if (!object.isStream()) return
+      const updated = updatedForms.get(object.asIndirect())
+      if (updated) object.writeStream(updated)
+    })
+  }
 }

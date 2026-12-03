@@ -67,6 +67,7 @@ export type InkCoverageChannel = {
   name: string
   kind: "process" | "spot" | "technical"
   coveragePercent: number
+  hasArtworkInk: boolean
   solidAreaSquareMillimetres: number
 }
 
