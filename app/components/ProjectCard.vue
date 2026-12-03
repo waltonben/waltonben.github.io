@@ -7,8 +7,8 @@ const media = useMediaPath()
 <template>
   <NuxtLink :to="`/${project.slug}`" class="project-card">
     <div class="card-title-row">
-      <h3>{{ project.title }}</h3>
-      <span class="card-arrow" aria-hidden="true">↗</span>
+      <h3><RollLabel :text="project.title" /></h3>
+      <span class="card-arrow"><RollArrow /></span>
     </div>
     <div class="card-meta"><span>Category</span><span>{{ project.category }}</span></div>
     <div class="card-image-wrap">

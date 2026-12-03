@@ -28,7 +28,7 @@ export default defineNuxtConfig({
     prerender: {
       crawlLinks: true,
       failOnError: true,
-      routes: ['/', '/about', ...projects.filter(project => project.published).map(project => `/${project.slug}`)]
+      routes: ['/', '/about', '/play', ...projects.filter(project => project.published).map(project => `/${project.slug}`)]
     }
   },
   typescript: { strict: true }

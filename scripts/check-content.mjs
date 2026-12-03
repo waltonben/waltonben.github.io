@@ -23,7 +23,7 @@ for(const file of await readdir('content/projects')) {
   try { project=JSON.parse(await readFile(`content/projects/${file}`,'utf8')) } catch { errors.push(`${file}: invalid JSON`); continue }
   if(!project.published) continue
   for(const key of required) if(typeof project[key] !== 'string' || !project[key].trim()) errors.push(`${file}: missing ${key}`)
-  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(project.slug) || ['about','admin','uploads','_nuxt','impo','pdf','ripkit','404','200'].includes(project.slug)) errors.push(`${file}: invalid or reserved slug`)
+  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(project.slug) || ['about','play','admin','uploads','_nuxt','impo','pdf','ripkit','404','200','portfolio-preview'].includes(project.slug)) errors.push(`${file}: invalid or reserved slug`)
   if(slugs.has(project.slug)) errors.push(`${file}: duplicate slug ${project.slug}`)
   slugs.add(project.slug)
   if(!Number.isFinite(project.order)) errors.push(`${file}: display order must be a number`)
@@ -43,5 +43,14 @@ for(const file of await readdir('content/projects')) {
     }
   }
 }
+const play = JSON.parse(await readFile('content/play/gallery.json','utf8'))
+if(!Array.isArray(play.items)) errors.push('Play gallery: items must be an array')
+else for(const [index,item] of play.items.entries()) {
+  const label=`Play artwork ${index+1}`
+  if(!item.title?.trim() || !item.alt?.trim()) errors.push(`${label}: title and image description are required`)
+  if(!['portrait','square','landscape'].includes(item.format)) errors.push(`${label}: invalid card shape`)
+  await asset(item.image,label)
+  if(item.project && !slugs.has(item.project)) errors.push(`${label}: related project is not published`)
+}
 if(errors.length){ console.error(errors.join('\n')); process.exit(1) }
-console.log(`Content validated: ${slugs.size} published projects; all local media found.`)
+console.log(`Content validated: ${slugs.size} published projects, ${play.items.length} Play artworks; all local media found.`)

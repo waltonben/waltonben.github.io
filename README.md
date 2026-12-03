@@ -1,6 +1,6 @@
 # Ben Walton — Portfolio
 
-A Nuxt 4 portfolio with Inter, a restrained five-colour palette, responsive 3/2/1 project grids, reusable case studies and a Decap CMS editor. Original sample artwork is included and labelled; it does not represent commissioned work.
+A Nuxt 4 portfolio with Inter, a restrained five-colour palette, responsive 3/2/1 project grids, reusable case studies, rolling hover labels, an interactive Play gallery and a Decap CMS editor. Original sample artwork is included and labelled; it does not represent commissioned work.
 
 ## Local preview
 
@@ -48,6 +48,7 @@ All project routes are prerendered, so opening or refreshing an individual proje
 
 - `content/settings/site.json`: name, introductory copy, About and contact details.
 - `content/projects/*.json`: project data, also edited through Decap.
+- `content/play/gallery.json`: reorderable Play artwork, captions, card shapes and related project links.
 - `public/uploads/`: uploaded media and original sample SVGs.
 - `app/assets/css/main.css`: shared design and responsive rules.
 - `cms.settings.json`: public Decap Turbo site identifier.
@@ -67,6 +68,6 @@ The build validates published project slugs, required fields, local media, image
 
 ## Design references
 
-Layout reference: https://www.allishachoi.com/ and https://www.allishachoi.com/stl. Implementation and sample artwork are original. Play is intentionally omitted.
+Layout references: https://www.allishachoi.com/, https://www.allishachoi.com/stl and https://www.allishachoi.com/play. Implementation and sample artwork are original. The Play gallery supports drag, horizontal trackpad input, arrow keys, Enter to open the central artwork, a native modal with Escape to close, and reduced motion. Vertical touch scrolling remains available. The normal system cursor is retained.
 
 Palette: `#222625`, `#FF1557`, `#000000`, `#FAFAFA`, `#6D6D6D`.

@@ -2,8 +2,8 @@
   "name": "Ben Walton",
   "introduction": "Thoughtful design. From the first idea to the final detail.",
   "description": "The personal portfolio of Ben Walton. Selected work across design, print and digital experiences.",
-  "email": "",
-  "socials": [],
+  "email": "hello@waltonstudio.co.uk",
+  "socials": [{ "label": "LinkedIn", "url": "https://www.linkedin.com/in/waltonben/" }, { "label": "Instagram", "url": "https://www.instagram.com/waltonstudio/" }],
   "about": {
     "heading": "Hello, I’m Ben.",
     "introduction": "Working across design, print and digital. Bringing ideas into the real world.",

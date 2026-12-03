@@ -24,6 +24,6 @@ useSeoMeta({ title: `${project.title} — Ben Walton`, description: project.intr
       <div class="overview-copy"><div><h2>Overview</h2><p>{{ project.overview }}</p></div><div v-if="project.problem"><h2>Problem</h2><p>{{ project.problem }}</p></div><div v-if="project.solution"><h2>Solution</h2><p>{{ project.solution }}</p></div></div>
     </section>
     <ProjectSection v-for="(section, index) in project.sections" :key="`${project.slug}-${index}`" :section="section" />
-    <section class="more-works"><h2 class="section-heading"><span aria-hidden="true" />More Works</h2><div class="project-grid related-grid"><ProjectCard v-for="item in related" :key="item.slug" :project="item" /></div><NuxtLink class="text-link" to="/#works">← All projects</NuxtLink></section>
+    <section class="more-works"><h2 class="section-heading"><span aria-hidden="true" />More Works</h2><div class="project-grid related-grid"><ProjectCard v-for="item in related" :key="item.slug" :project="item" /></div><NuxtLink class="text-link roll-link" to="/#works"><RollArrow direction="left" /><RollLabel text="All projects" /></NuxtLink></section>
   </main>
 </template>

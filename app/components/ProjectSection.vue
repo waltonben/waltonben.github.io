@@ -31,7 +31,7 @@ function move(direction: number) {
       </figure>
       <div class="gallery-controls">
         <span aria-live="polite">{{ String(active + 1).padStart(2, '0') }} / {{ String(items.length).padStart(2, '0') }}</span>
-        <div><button type="button" aria-label="Previous image" @click="move(-1)">←</button><button type="button" aria-label="Next image" @click="move(1)">→</button></div>
+        <div><button class="roll-link" type="button" aria-label="Previous image" @click="move(-1)"><RollArrow direction="left" /></button><button class="roll-link" type="button" aria-label="Next image" @click="move(1)"><RollArrow direction="right" /></button></div>
       </div>
     </div>
     <figure v-else-if="section.type === 'video'">

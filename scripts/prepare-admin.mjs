@@ -16,7 +16,7 @@ const collection = {
   summary: '{{title}} · {{category}}', sortable_fields: ['order', 'title', 'year'],
   fields: [
     string('Project title', 'title'),
-    string('Page address', 'slug', { hint: 'Lowercase words separated by hyphens. The addresses impo, pdf and ripkit are reserved for your existing apps.', pattern: ['^(?!(?:about|admin|uploads|impo|pdf|ripkit|404|200)$)[a-z0-9]+(?:-[a-z0-9]+)*$', 'Use lowercase letters, numbers and hyphens; avoid reserved names.'] }),
+    string('Page address', 'slug', { hint: 'Lowercase words separated by hyphens. The addresses impo, pdf and ripkit are reserved for your existing apps.', pattern: ['^(?!(?:about|play|admin|uploads|impo|pdf|ripkit|404|200|portfolio-preview)$)[a-z0-9]+(?:-[a-z0-9]+)*$', 'Use lowercase letters, numbers and hyphens; avoid reserved names.'] }),
     string('Category', 'category'), string('Year', 'year', { default: '2026' }),
     { label: 'Display order', name: 'order', widget: 'number', value_type: 'int', default: 10, min: 0, hint: 'Lower numbers appear first.' },
     { label: 'Published', name: 'published', widget: 'boolean', default: false, hint: 'Enable to include this project on the website after publishing.' },
@@ -47,6 +47,16 @@ const config = {
   media_processing: { max_width: 2560, max_height: 2560, format: 'webp', quality: 85 },
   display_url: '../', logo_url: '../favicon.svg',
   collections: [collection, {
+    name: 'play', label: 'Play gallery', files: [{
+      name: 'gallery', label: 'Artwork & explorations', file: 'content/play/gallery.json', format: 'json',
+      fields: [{ label: 'Artworks', name: 'items', widget: 'list', default: [], collapsed: true, summary: '{{fields.title}}', fields: [
+        string('Artwork title', 'title'), image('Image', 'image'), string('Image description (alt text)', 'alt'),
+        string('Caption', 'caption', { required: false }),
+        { label: 'Card shape', name: 'format', widget: 'select', options: ['portrait', 'square', 'landscape'], default: 'square' },
+        string('Related project address', 'project', { required: false, hint: 'Optional: enter the project address without slashes, e.g. field.' })
+      ] }]
+    }]
+  }, {
     name: 'settings', label: 'Website settings', files: [{
       name: 'site', label: 'Homepage, About & Contact', file: 'content/settings/site.json', format: 'json',
       fields: [

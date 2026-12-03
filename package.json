@@ -8,6 +8,7 @@
     "generate": "node scripts/check-content.mjs && node scripts/prepare-admin.mjs && nuxt generate && node scripts/preserve-apps.mjs",
     "preview": "nuxt preview",
     "check": "node scripts/check-content.mjs",
+    "test": "node --test tests/*.test.ts",
     "postinstall": "nuxt prepare",
     "cms:local": "npx decap-server",
     "cms:prepare": "node scripts/prepare-admin.mjs",

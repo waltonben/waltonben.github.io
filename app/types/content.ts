@@ -1,4 +1,5 @@
 export interface MediaItem { src: string; alt: string; caption?: string }
+export interface PlayItem { title: string; image: string; alt: string; caption?: string; project?: string; format: 'portrait' | 'square' | 'landscape' }
 export interface ProjectSection {
   type: 'image' | 'pair' | 'text' | 'gallery' | 'video'
   heading?: string
