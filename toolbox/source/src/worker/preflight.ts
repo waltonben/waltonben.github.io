@@ -93,16 +93,22 @@ function colorModelFromSignature(signature: string): Exclude<ColorModel, "Mixed"
 }
 
 function getOptionalString(object: mupdf.PDFObject, key: string) {
+  if (object.isNull()) return undefined
   const value = object.get(key)
-  if (value.isString()) return value.asString()
-  if (value.isName()) return value.asName()
-  return undefined
+  try {
+    if (value.isString()) return value.asString()
+    if (value.isName()) return value.asName()
+    return undefined
+  } finally {
+    value.destroy()
+  }
 }
 
 function inspectOutputIntent(intent: mupdf.PDFObject): OutputIntentInfo {
   const profile = intent.get("DestOutputProfile")
-  const componentsObject = profile.get("N")
+  const componentsObject = intent.get("DestOutputProfile", "N")
   const components = componentsObject.isNumber() ? componentsObject.asNumber() : undefined
+  componentsObject.destroy()
   let profileModel: Exclude<ColorModel, "Mixed"> =
     components === 4 ? "CMYK" : components === 3 ? "RGB" : components === 1 ? "Gray" : "Unknown"
   let profileName: string | undefined

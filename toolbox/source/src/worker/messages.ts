@@ -128,8 +128,7 @@ export type LoadDocumentRequest = {
   type: "LOAD_DOCUMENT"
   requestId: number
   documentId: string
-  fileName: string
-  fileSize: number
+  file: File
   bytes: ArrayBuffer
 }
 
@@ -176,6 +175,22 @@ export type ExtractVectorPathsRequest = {
   separationNames: string[]
 }
 
+export type ExportSeparationRequest = {
+  type: "EXPORT_WITHOUT_SEPARATION"
+  requestId: number
+  documentId: string
+  name: string
+  kind: "spot" | "process"
+}
+
+export type SeparationExportSelection = Pick<ExportSeparationRequest, "name" | "kind">
+
+export type SeparationExportStatus =
+  | { status: "idle" }
+  | ({ status: "working" } & SeparationExportSelection)
+  | ({ status: "ready"; url: string; fileName: string } & SeparationExportSelection)
+  | ({ status: "error"; message: string } & SeparationExportSelection)
+
 export type WorkerRequest =
   | LoadDocumentRequest
   | RenderPageRequest
@@ -183,6 +198,7 @@ export type WorkerRequest =
   | SampleColorRequest
   | ExtractVectorPathsRequest
   | CloseDocumentRequest
+  | ExportSeparationRequest
 
 export type WorkerReadyResponse = {
   type: "WORKER_READY"
@@ -247,10 +263,17 @@ export type VectorPathsExtractedResponse = {
   geometry: VectorGeometryReport
 }
 
+export type SeparationExportedResponse = {
+  type: "SEPARATION_EXPORTED"
+  requestId: number
+  documentId: string
+  bytes: ArrayBuffer
+}
+
 export type WorkerErrorResponse = {
   type: "WORKER_ERROR"
   requestId?: number
-  scope: "worker" | "document" | "render" | "preflight" | "sample" | "coverage" | "vector"
+  scope: "worker" | "document" | "render" | "preflight" | "sample" | "coverage" | "vector" | "export"
   code:
     | "INVALID_FILE"
     | "PASSWORD_REQUIRED"
@@ -262,6 +285,7 @@ export type WorkerErrorResponse = {
     | "SAMPLE_FAILED"
     | "COVERAGE_FAILED"
     | "VECTOR_EXTRACTION_FAILED"
+    | "SEPARATION_EXPORT_FAILED"
     | "UNKNOWN"
   message: string
 }
@@ -276,4 +300,5 @@ export type WorkerResponse =
   | InkCoverageCompletedResponse
   | VectorPathsExtractedResponse
   | DocumentClosedResponse
+  | SeparationExportedResponse
   | WorkerErrorResponse

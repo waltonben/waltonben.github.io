@@ -53,6 +53,12 @@ The app is configured for the existing `/toolbox/` GitHub Pages subdirectory. Vi
 
 The current named-ink analysis covers vector paths, text, and image masks. Gradient/shading spot plates and multichannel spot images need the planned lower-level separation API. The overprint switch provides a screen-proof simulation for cached process and named-ink plates; it does not yet reproduce every object-level PDF `OP`, `op`, and `OPM` interaction. Report generation remains for the following slice.
 
+## Export without a separation
+
+After preflight, choose one plate under **Remove a separation**, select **Create PDF copy**, then **Download PDF**. Removal applies across the document. To remove another plate, open the exported PDF and repeat. The preview visibility buttons remain independent.
+
+Standalone spot and technical inks, including single-ink DeviceN colours, can be removed from supported artwork. Process export supports simple device-CMYK and gray vector/text artwork and unmasked lossless 8-bit CMYK images. Multichannel spot colours, inline images, and certain masks, blending, and colour spaces can block export. The app retains the original PDF and reports why a copy could not be created.
+
 ## Run locally
 
 ```sh

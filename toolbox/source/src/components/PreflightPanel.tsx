@@ -1,4 +1,11 @@
-import type { ColorSample, DocumentPreflight, InkCoverageReport } from "../worker/messages"
+import type {
+  ColorSample,
+  DocumentPreflight,
+  InkCoverageReport,
+  SeparationExportSelection,
+  SeparationExportStatus,
+} from "../worker/messages"
+import { SeparationExport } from "./SeparationExport"
 
 type PreflightPanelProps = {
   status: "idle" | "running" | "ready" | "error"
@@ -14,6 +21,8 @@ type PreflightPanelProps = {
   onToggleSeparation: (name: string) => void
   onIsolateSeparation: (name: string) => void
   onShowAllSeparations: () => void
+  separationExport: SeparationExportStatus
+  onExportSeparation: (selection: SeparationExportSelection) => void
   onToggleOverprint: () => void
   sampleStatus: "idle" | "loading" | "ready" | "error"
   sample: ColorSample | null
@@ -49,6 +58,8 @@ export function PreflightPanel({
   onToggleSeparation,
   onIsolateSeparation,
   onShowAllSeparations,
+  separationExport,
+  onExportSeparation,
   onToggleOverprint,
   sampleStatus,
   sample,
@@ -250,6 +261,7 @@ export function PreflightPanel({
               : "Filtered plate preview. Overprint simulation remains off."}
           </p>
         )}
+        <SeparationExport preflight={preflight} result={separationExport} onExport={onExportSeparation} />
       </div>
 
       <div className="sidebar__section">

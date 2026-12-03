@@ -82,12 +82,14 @@ function App() {
     vectorStatus,
     vectorGeometry,
     vectorError,
+    separationExport,
     loadFile,
     renderPage,
     inspectDocument,
     sampleColor,
     extractVectorPaths,
     closeDocument,
+    exportSeparation,
   } = usePdfWorker()
   const canvasViewportRef = useRef<HTMLDivElement>(null)
   const panRef = useRef<{
@@ -465,6 +467,7 @@ function App() {
             </div>
 
             <PreflightPanel
+              key={document.documentId}
               status={preflightStatus}
               progress={preflightProgress}
               preflight={preflight}
@@ -479,6 +482,8 @@ function App() {
               onToggleSeparation={toggleSeparation}
               onIsolateSeparation={isolateSeparation}
               onShowAllSeparations={showAllSeparations}
+              separationExport={separationExport}
+              onExportSeparation={exportSeparation}
               sampleStatus={sampleStatus}
               sample={sample}
               sampleError={sampleError}

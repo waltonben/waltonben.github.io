@@ -6,6 +6,8 @@ import {
   type DocumentSummary,
   type InkCoverageReport,
   type PageRotation,
+  type SeparationExportSelection,
+  type SeparationExportStatus,
   type VectorGeometryReport,
   type WorkerRequest,
   type WorkerResponse,
@@ -44,6 +46,7 @@ type PdfWorkerState = {
   vectorStatus: "idle" | "loading" | "ready" | "error"
   vectorGeometry: VectorGeometryReport | null
   vectorError: string | null
+  separationExport: SeparationExportStatus
 }
 
 const initialState: PdfWorkerState = {
@@ -64,6 +67,7 @@ const initialState: PdfWorkerState = {
   vectorStatus: "idle",
   vectorGeometry: null,
   vectorError: null,
+  separationExport: { status: "idle" },
 }
 
 function fileLooksLikePdf(file: File) {
@@ -80,6 +84,18 @@ export function usePdfWorker() {
   const newestSampleRequestRef = useRef(0)
   const newestVectorRequestRef = useRef(0)
   const loadTokenRef = useRef(0)
+  const exportJobRef = useRef<(SeparationExportSelection & {
+    requestId: number
+    documentId: string
+    fileName: string
+  }) | null>(null)
+  const exportUrlRef = useRef<string | null>(null)
+
+  const clearExport = useCallback(() => {
+    exportJobRef.current = null
+    if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current)
+    exportUrlRef.current = null
+  }, [])
 
   const nextRequestId = useCallback(() => {
     requestIdRef.current += 1
@@ -199,7 +215,29 @@ export function usePdfWorker() {
             }
           })
           break
+        case "SEPARATION_EXPORTED": {
+          const job = exportJobRef.current
+          if (!job || job.requestId !== response.requestId || job.documentId !== response.documentId) return
+          const url = URL.createObjectURL(new Blob([response.bytes], { type: "application/pdf" }))
+          exportUrlRef.current = url
+          exportJobRef.current = null
+          setState((current) => ({
+            ...current,
+            separationExport: { status: "ready", url, fileName: job.fileName, name: job.name, kind: job.kind },
+          }))
+          break
+        }
         case "WORKER_ERROR":
+          if (response.scope === "export") {
+            const job = exportJobRef.current
+            if (!job || job.requestId !== response.requestId) return
+            exportJobRef.current = null
+            setState((current) => ({
+              ...current,
+              separationExport: { status: "error", name: job.name, kind: job.kind, message: response.message },
+            }))
+            return
+          }
           if (response.scope === "preflight") {
             if (response.requestId !== newestPreflightRequestRef.current) return
             setState((current) => ({
@@ -247,6 +285,7 @@ export function usePdfWorker() {
     })
 
     worker.addEventListener("error", (event) => {
+      clearExport()
       console.error("PDF worker error", {
         message: event.message,
         filename: event.filename,
@@ -258,15 +297,17 @@ export function usePdfWorker() {
         ...current,
         status: "error",
         error: event.message || "The PDF rendering worker stopped unexpectedly.",
+        separationExport: { status: "idle" },
       }))
     })
 
     return () => {
       loadTokenRef.current += 1
+      clearExport()
       worker.terminate()
       workerRef.current = null
     }
-  }, [])
+  }, [clearExport])
 
   const loadFile = useCallback(
     async (file: File) => {
@@ -290,6 +331,7 @@ export function usePdfWorker() {
 
       const loadToken = loadTokenRef.current + 1
       loadTokenRef.current = loadToken
+      clearExport()
       setState({ ...initialState, status: "loading" })
 
       try {
@@ -304,8 +346,7 @@ export function usePdfWorker() {
             type: "LOAD_DOCUMENT",
             requestId,
             documentId,
-            fileName: file.name,
-            fileSize: file.size,
+            file,
             bytes,
           },
           [bytes],
@@ -318,7 +359,7 @@ export function usePdfWorker() {
         })
       }
     },
-    [nextRequestId, post],
+    [clearExport, nextRequestId, post],
   )
 
   const inspectDocument = useCallback(() => {
@@ -422,8 +463,23 @@ export function usePdfWorker() {
     [nextRequestId, post, state.document],
   )
 
+  const exportSeparation = useCallback((selection: SeparationExportSelection) => {
+    const document = state.document
+    if (!document || exportJobRef.current || !workerRef.current) return
+
+    clearExport()
+    const requestId = nextRequestId()
+    const name = selection.name
+    const safeName = name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || "plate"
+    const fileName = document.fileName.replace(/\.pdf$/i, "") + "-without-" + safeName + ".pdf"
+    exportJobRef.current = { ...selection, requestId, documentId: document.documentId, fileName }
+    setState((current) => ({ ...current, separationExport: { ...selection, status: "working" } }))
+    post({ ...selection, type: "EXPORT_WITHOUT_SEPARATION", requestId, documentId: document.documentId })
+  }, [clearExport, nextRequestId, post, state.document])
+
   const closeDocument = useCallback(() => {
     loadTokenRef.current += 1
+    clearExport()
     const requestId = nextRequestId()
     const documentId = state.document?.documentId
     newestRenderRequestRef.current = requestId
@@ -432,7 +488,7 @@ export function usePdfWorker() {
       ...initialState,
       status: current.status === "starting" ? "starting" : "idle",
     }))
-  }, [nextRequestId, post, state.document?.documentId])
+  }, [clearExport, nextRequestId, post, state.document?.documentId])
 
   return {
     ...state,
@@ -442,5 +498,6 @@ export function usePdfWorker() {
     sampleColor,
     extractVectorPaths,
     closeDocument,
+    exportSeparation,
   }
 }

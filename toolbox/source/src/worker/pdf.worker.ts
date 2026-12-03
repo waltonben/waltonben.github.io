@@ -12,6 +12,7 @@ import {
   type WorkerRequest,
   type WorkerResponse,
 } from "./messages"
+import { exportWithoutSeparation } from "./separation-export"
 import { preflightPdf } from "./preflight"
 import { calculateInkCoverage } from "./coverage"
 import { extractVectorPaths as extractVectorGeometry } from "./vector-paths"
@@ -35,6 +36,7 @@ const SAMPLE_DPI = 144
 
 let activeDocument: mupdf.Document | null = null
 let activeDocumentId: string | null = null
+let activeSourceFile: File | null = null
 let activePreflight: DocumentPreflight | null = null
 let separationPreviewCache: SeparationPreviewCache | null = null
 let sampleCache:
@@ -69,6 +71,7 @@ function closeActiveDocument() {
   activeDocument?.destroy()
   activeDocument = null
   activeDocumentId = null
+  activeSourceFile = null
 }
 
 function toMillimetres(points: number) {
@@ -174,7 +177,7 @@ function copyRgbPixmapToRgba(pixmap: mupdf.Pixmap): Uint8ClampedArray<ArrayBuffe
 }
 
 function loadDocument(request: Extract<WorkerRequest, { type: "LOAD_DOCUMENT" }>) {
-  if (request.fileSize <= 0 || request.fileSize > MAX_FILE_BYTES) {
+  if (request.file.size <= 0 || request.file.size > MAX_FILE_BYTES) {
     post(
       errorResponse(
         "The PDF is empty or exceeds the 250 MB Milestone 1 limit.",
@@ -217,12 +220,13 @@ function loadDocument(request: Extract<WorkerRequest, { type: "LOAD_DOCUMENT" }>
 
     activeDocument = document
     activeDocumentId = request.documentId
+    activeSourceFile = request.file
     document = null
 
     const summary: DocumentSummary = {
       documentId: request.documentId,
-      fileName: request.fileName,
-      fileSize: request.fileSize,
+      fileName: request.file.name,
+      fileSize: request.file.size,
       pageCount,
       firstPage,
     }
@@ -596,6 +600,34 @@ function extractVectorPaths(request: Extract<WorkerRequest, { type: "EXTRACT_VEC
   }
 }
 
+async function exportSeparation(request: Extract<WorkerRequest, { type: "EXPORT_WITHOUT_SEPARATION" }>) {
+  const source = activeSourceFile
+  if (!source || activeDocumentId !== request.documentId) {
+    post(errorResponse("The original PDF is no longer open.", "export", "STALE_DOCUMENT", request.requestId))
+    return
+  }
+
+  try {
+    const input = await source.arrayBuffer()
+    if (activeDocumentId !== request.documentId) return
+    const bytes = exportWithoutSeparation(input, request.name, request.kind)
+    post({
+      type: "SEPARATION_EXPORTED",
+      requestId: request.requestId,
+      documentId: request.documentId,
+      bytes,
+    }, [bytes])
+  } catch (error) {
+    if (activeDocumentId !== request.documentId) return
+    post(errorResponse(
+      error instanceof Error ? error.message : "The PDF copy could not be exported.",
+      "export",
+      "SEPARATION_EXPORT_FAILED",
+      request.requestId,
+    ))
+  }
+}
+
 self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
   const request = event.data
 
@@ -614,6 +646,9 @@ self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
       break
     case "EXTRACT_VECTOR_PATHS":
       extractVectorPaths(request)
+      break
+    case "EXPORT_WITHOUT_SEPARATION":
+      void exportSeparation(request)
       break
     case "CLOSE_DOCUMENT":
       closeActiveDocument()
