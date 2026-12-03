@@ -23,6 +23,7 @@ type PreflightPanelProps = {
   onShowAllSeparations: () => void
   separationExport: SeparationExportStatus
   removalPlates: SeparationExportSelection[]
+  removalPreviewReady: boolean
   onChangeRemovalPlates: (plates: SeparationExportSelection[]) => void
   onExportSeparations: (plates: SeparationExportSelection[]) => void
   onToggleOverprint: () => void
@@ -62,6 +63,7 @@ export function PreflightPanel({
   onShowAllSeparations,
   separationExport,
   removalPlates,
+  removalPreviewReady,
   onChangeRemovalPlates,
   onExportSeparations,
   onToggleOverprint,
@@ -183,6 +185,7 @@ export function PreflightPanel({
           type="button"
           role="switch"
           aria-checked={overprintSimulation}
+          disabled={removalPreview}
           onClick={onToggleOverprint}
         >
           <span className="overprint-toggle__track" aria-hidden="true">
@@ -275,6 +278,7 @@ export function PreflightPanel({
           coverage={coverage}
           coveragePending={coverageStatus === "idle" || coverageStatus === "loading"}
           selection={removalPlates}
+          previewReady={removalPreviewReady}
           result={separationExport}
           onChangeSelection={onChangeRemovalPlates}
           onExport={onExportSeparations}

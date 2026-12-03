@@ -38,6 +38,8 @@ let activeDocument: mupdf.Document | null = null
 let activeDocumentId: string | null = null
 let activeSourceFile: File | null = null
 let activePreflight: DocumentPreflight | null = null
+let newestRenderId = 0
+let removalPreview: { key: string; document: mupdf.PDFDocument } | null = null
 let separationPreviewCache: SeparationPreviewCache | null = null
 let sampleCache:
   | {
@@ -62,7 +64,13 @@ function errorResponse(
   return { type: "WORKER_ERROR", requestId, scope, code, message }
 }
 
+function clearRemovalPreview() {
+  removalPreview?.document.destroy()
+  removalPreview = null
+}
+
 function closeActiveDocument() {
+  clearRemovalPreview()
   sampleCache?.pixmap.destroy()
   sampleCache = null
   destroySeparationPreviewCache(separationPreviewCache)
@@ -247,7 +255,7 @@ function loadDocument(request: Extract<WorkerRequest, { type: "LOAD_DOCUMENT" }>
   }
 }
 
-function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" }>) {
+async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" }>) {
   if (!activeDocument || !activeDocumentId) {
     post(errorResponse("No PDF is loaded.", "render", "NO_DOCUMENT", request.requestId))
     return
@@ -279,9 +287,27 @@ function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" }>) {
 
   let page: mupdf.Page | null = null
   let pixmap: mupdf.Pixmap | null = null
+  const selected = request.removalPlates ?? []
+  const removalKey = selected.length ? JSON.stringify(selected) : null
+  const isCurrent = () => newestRenderId === request.requestId && activeDocumentId === request.documentId
 
   try {
-    page = activeDocument.loadPage(request.pageIndex)
+    let previewDocument = activeDocument
+    if (removalKey) {
+      if (removalPreview?.key !== removalKey) {
+        const source = activeSourceFile
+        if (!source) throw new Error("The original PDF is no longer open.")
+        const input = await source.arrayBuffer()
+        if (!isCurrent()) return
+        clearRemovalPreview()
+        const editedPdf = exportWithoutSeparations(input, selected)
+        removalPreview = { key: removalKey, document: new mupdf.PDFDocument(editedPdf) }
+      }
+      previewDocument = removalPreview.document
+    } else {
+      clearRemovalPreview()
+    }
+    page = previewDocument.loadPage(request.pageIndex)
     const pageSize = getPageSize(page)
     const targetCssWidth = Math.min(
       MAX_VIEWPORT_DIMENSION,
@@ -322,9 +348,8 @@ function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" }>) {
       mupdf.Matrix.scale(renderScale, renderScale),
       mupdf.Matrix.rotate(rotation),
     )
-    const separationPreview =
-      request.hiddenSeparations.length > 0 || request.overprintSimulation
-    if (separationPreview) {
+    const filteredProof = !removalKey && (request.hiddenSeparations.length > 0 || request.overprintSimulation)
+    if (filteredProof) {
       if (!activePreflight) {
         throw new Error("Separation controls are not ready until preflight completes.")
       }
@@ -373,20 +398,21 @@ function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" }>) {
       zoom,
       rotation,
       renderScale,
-      separationPreview,
+      separationPreview: Boolean(removalKey) || filteredProof,
+      removalKey,
       pixels: rgba.buffer,
     }
 
     post(response, [rgba.buffer])
   } catch (error) {
-    post(
-      errorResponse(
-        error instanceof Error ? error.message : "MuPDF could not render this page.",
-        "render",
-        "RENDER_FAILED",
-        request.requestId,
-      ),
-    )
+    if (!isCurrent()) return
+    const detail = error instanceof Error ? error.message : "MuPDF could not render this page."
+    post(errorResponse(
+      removalKey ? "The removal preview could not be created. " + detail : detail,
+      "render",
+      removalKey ? "REMOVAL_PREVIEW_FAILED" : "RENDER_FAILED",
+      request.requestId,
+    ))
   } finally {
     pixmap?.destroy()
     page?.destroy()
@@ -636,7 +662,8 @@ self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
       loadDocument(request)
       break
     case "RENDER_PAGE":
-      renderPage(request)
+      newestRenderId = request.requestId
+      void renderPage(request)
       break
     case "PREFLIGHT_DOCUMENT":
       preflightDocument(request)

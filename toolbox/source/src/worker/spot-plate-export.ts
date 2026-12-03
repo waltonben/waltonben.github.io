@@ -3,14 +3,50 @@ import { applyContentEdits, contentTokens, editPages, pdfName, readContent, type
 import { nameAt, walkPdfObjects } from "./pdf-objects"
 
 type SpotMatch = (space: mupdf.PDFObject) => boolean
-type PaintState = { fill: boolean; stroke: boolean; textMode: number }
+type PaintState = {
+  fill: boolean
+  stroke: boolean
+  overprintFill: boolean
+  overprintStroke: boolean
+  textMode: number
+}
+type PaintAction = "keep" | "omit" | "white"
 
 const PATH_FILLS = new Set(["f", "F", "f*"])
 const PATH_STROKES = new Set(["S", "s"])
 const PATH_BOTH = new Set(["B", "B*", "b", "b*"])
 const TEXT_PAINT = new Set(["Tj", "TJ", "'", '"'])
 const TEXT_MODE_FLAGS = [1, 2, 3, 0, 5, 6, 7, 4]
-const DEFAULT_PAINT: PaintState = { fill: false, stroke: false, textMode: 0 }
+const DEFAULT_PAINT: PaintState = {
+  fill: false, stroke: false, overprintFill: false, overprintStroke: false, textMode: 0,
+}
+
+function paintAction(selected: boolean, overprint: boolean): PaintAction {
+  if (!selected) return "keep"
+  return overprint ? "omit" : "white"
+}
+
+function whiteCommands(fill: boolean, stroke: boolean) {
+  return (fill ? "0 0 0 0 k " : "") + (stroke ? "0 0 0 0 K " : "")
+}
+
+function applyOverprint(resources: mupdf.PDFObject, name: string, paint: PaintState) {
+  if (!resources.isDictionary()) throw new Error("A PDF form uses inherited graphics-state resources.")
+  const state = resources.get("ExtGState", name)
+  if (state.isNull()) return
+  const stroke = state.get("OP")
+  const fill = state.get("op")
+  try {
+    // An OP entry also sets nonstroking overprint when op is absent.
+    if (stroke.isBoolean()) paint.overprintStroke = stroke.asBoolean()
+    if (fill.isBoolean()) paint.overprintFill = fill.asBoolean()
+    else if (stroke.isBoolean()) paint.overprintFill = stroke.asBoolean()
+  } finally {
+    fill.destroy()
+    stroke.destroy()
+    state.destroy()
+  }
+}
 
 function matchesColourSpace(
   space: mupdf.PDFObject,
@@ -48,7 +84,19 @@ function spotEdits(
   const stack: PaintState[] = []
   const operands: Token[] = []
   let paint = { ...initialPaint }
-  const deletePaint = (token: Token, replacement: string) => edits.push({ ...token, replacement })
+  const replace = (token: Token, replacement: string) => {
+    if (token.value !== replacement) edits.push({ ...token, replacement })
+  }
+  const paintPath = (token: Token, fill: PaintAction, stroke: PaintAction) => {
+    const op = token.value
+    let command = op
+    if (fill === "omit" && stroke === "omit") command = "n"
+    else if (PATH_BOTH.has(op) && fill === "omit") command = op.startsWith("b") ? "s" : "S"
+    else if (PATH_BOTH.has(op) && stroke === "omit") command = op.endsWith("*") ? "f*" : "f"
+    const white = whiteCommands(fill === "white", stroke === "white")
+    if (white) command = "q " + white + command + " Q"
+    replace(token, command)
+  }
 
   for (const token of contentTokens(bytes)) {
     const op = token.value
@@ -58,6 +106,7 @@ function spotEdits(
     }
     if (op === "q") stack.push({ ...paint })
     else if (op === "Q") paint = stack.pop() ?? paint
+    else if (op === "gs") applyOverprint(resources, pdfName(operands.at(-1)?.value ?? ""), paint)
     else if (op === "cs" || op === "CS") {
       const name = pdfName(operands.at(-1)?.value ?? "")
       if (!resources.isDictionary() && !["DeviceGray", "DeviceRGB", "DeviceCMYK", "Pattern"].includes(name)) {
@@ -77,19 +126,26 @@ function spotEdits(
       const mode = Number(operands.at(-1)?.value)
       if (!Number.isInteger(mode) || mode < 0 || mode > 7) throw new Error("A PDF text rendering mode is invalid.")
       paint.textMode = mode
-    } else if (PATH_FILLS.has(op) && paint.fill) deletePaint(token, "n")
-    else if (PATH_STROKES.has(op) && paint.stroke) deletePaint(token, "n")
-    else if (PATH_BOTH.has(op) && (paint.fill || paint.stroke)) {
-      if (paint.fill && paint.stroke) deletePaint(token, "n")
-      else if (paint.stroke) deletePaint(token, op.endsWith("*") ? "f*" : "f")
-      else deletePaint(token, op.startsWith("b") ? "s" : "S")
+    } else if (PATH_FILLS.has(op) && paint.fill) {
+      paintPath(token, paintAction(true, paint.overprintFill), "omit")
+    } else if (PATH_STROKES.has(op) && paint.stroke) {
+      paintPath(token, "omit", paintAction(true, paint.overprintStroke))
+    } else if (PATH_BOTH.has(op) && (paint.fill || paint.stroke)) {
+      paintPath(token, paintAction(paint.fill, paint.overprintFill), paintAction(paint.stroke, paint.overprintStroke))
     } else if (TEXT_PAINT.has(op) && (paint.fill || paint.stroke)) {
       const flags = TEXT_MODE_FLAGS[paint.textMode]
-      const mode = TEXT_MODE_FLAGS.indexOf(flags & ~(Number(paint.fill) | (paint.stroke ? 2 : 0)))
-      if (mode !== paint.textMode) {
-        const start = operands[0]?.start ?? token.start
-        edits.push({ start, end: start, replacement: " " + mode + " Tr " })
-        edits.push({ start: token.end, end: token.end, replacement: " " + paint.textMode + " Tr " })
+      const fill = paintAction(paint.fill && Boolean(flags & 1), paint.overprintFill)
+      const stroke = paintAction(paint.stroke && Boolean(flags & 2), paint.overprintStroke)
+      const mode = TEXT_MODE_FLAGS.indexOf(flags & ~((fill === "omit" ? 1 : 0) | (stroke === "omit" ? 2 : 0)))
+      const white = whiteCommands(fill === "white", stroke === "white")
+      if (mode !== paint.textMode || white) {
+        const first = operands[0]?.start ?? token.start
+        const setMode = mode === paint.textMode ? "" : mode + " Tr "
+        const restoreMode = mode === paint.textMode ? "" : paint.textMode + " Tr "
+        const prefix = (white ? "q " + white : "") + setMode
+        const suffix = white ? "Q " : restoreMode
+        edits.push({ start: first, end: first, replacement: " " + prefix })
+        edits.push({ start: token.end, end: token.end, replacement: " " + suffix })
       }
     } else if (op === "Do" || op === "sh") {
       const operand = operands.at(-1)
@@ -102,12 +158,21 @@ function spotEdits(
           const imageMask = resource.get("ImageMask")
           try {
             const type = nameAt(resource, "Subtype")
-            if (type === "Form" && (paint.fill || paint.stroke || paint.textMode !== 0)) {
+            if (type === "Form" && (paint.fill || paint.stroke || paint.textMode !== 0
+              || paint.overprintFill || paint.overprintStroke)) {
               checkForm(resource, paint)
             }
-            if ((type === "Image" && imageMask.asBoolean() && paint.fill)
-              || matchesColourSpace(space, resources, matches)) {
-              edits.push({ start: operand.start, end: token.end, replacement: " " })
+            const usesSpotMask = type === "Image" && imageMask.asBoolean() && paint.fill
+            const usesSpotSpace = matchesColourSpace(space, resources, matches)
+            if (usesSpotMask || usesSpotSpace) {
+              if (paint.overprintFill) {
+                edits.push({ start: operand.start, end: token.end, replacement: " " })
+              } else if (usesSpotMask) {
+                edits.push({ start: operand.start, end: operand.start, replacement: " q 0 0 0 0 k " })
+                edits.push({ start: token.end, end: token.end, replacement: " Q " })
+              } else {
+                throw new Error("The selected ink paints an image or shading that needs a knockout.")
+              }
             }
           } finally {
             imageMask.destroy()
@@ -137,7 +202,7 @@ export function stripSpotPainting(
   // the edits on the original stream in both states before modifying shared forms.
   const checkForm = (form: mupdf.PDFObject, inherited: PaintState) => {
     const id = form.asIndirect()
-    const stateKey = [inherited.fill, inherited.stroke, inherited.textMode].join("/")
+    const stateKey = [inherited.fill, inherited.stroke, inherited.overprintFill, inherited.overprintStroke, inherited.textMode].join("/")
     if (validatedCalls.get(id)?.has(stateKey)) return
     if (activeForms.has(id) || activeForms.size >= 64) {
       throw new Error("A PDF form references itself or has too many nested forms.")
@@ -153,7 +218,7 @@ export function stripSpotPainting(
         const other = inheritedEdits[index]
         return edit.start !== other.start || edit.end !== other.end || edit.replacement !== other.replacement
       })) {
-        throw new Error("A PDF form paints differently when it inherits the selected ink or text mode.")
+        throw new Error("A PDF form paints differently when it inherits colour, text, or overprint settings.")
       }
       const states = validatedCalls.get(id) ?? new Set<string>()
       states.add(stateKey)

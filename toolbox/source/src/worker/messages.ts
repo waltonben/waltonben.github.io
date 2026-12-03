@@ -145,6 +145,7 @@ export type RenderPageRequest = {
   pixelRatio: number
   hiddenSeparations: string[]
   overprintSimulation: boolean
+  removalPlates: SeparationExportSelection[]
 }
 
 export type CloseDocumentRequest = {
@@ -223,6 +224,7 @@ export type PageRenderedResponse = {
   rotation: PageRotation
   renderScale: number
   separationPreview: boolean
+  removalKey: string | null
   pixels: ArrayBuffer
 }
 
@@ -281,6 +283,7 @@ export type WorkerErrorResponse = {
     | "NO_DOCUMENT"
     | "STALE_DOCUMENT"
     | "RENDER_FAILED"
+    | "REMOVAL_PREVIEW_FAILED"
     | "PREFLIGHT_FAILED"
     | "SAMPLE_FAILED"
     | "COVERAGE_FAILED"

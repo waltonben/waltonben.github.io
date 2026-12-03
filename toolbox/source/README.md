@@ -55,7 +55,7 @@ The current named-ink analysis covers vector paths, text, and image masks. Gradi
 
 ## Export without a separation
 
-After preflight, check one or more plates under **Remove separations**. The preview hides the checked plates. Select **Create PDF copy**, then **Download PDF** to remove them from every page.
+After preflight, check one or more plates under **Remove separations**. The preview renders the edited PDF. Removing overprinting ink reveals the artwork underneath. Removing a knockout object leaves a white shape. Select **Create PDF copy**, then **Download PDF** to remove them from every page.
 
 Standalone spot and technical inks, including single-ink DeviceN colours, can be removed from supported artwork. Process export supports simple device-CMYK and gray vector/text artwork and unmasked lossless 8-bit CMYK images. Multichannel spot colours, inline images, and certain masks, blending, and colour spaces can block export. The app retains the original PDF and reports why a copy could not be created.
 

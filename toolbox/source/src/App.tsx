@@ -133,6 +133,7 @@ function App() {
     [preflight, zeroCoverageNames],
   )
   const removalPreview = removalPlates.length > 0
+  const removalPreviewReady = status === "ready" && renderedPage?.removalKey === JSON.stringify(removalPlates)
   const previewHiddenSeparations = useMemo(
     () => removalPlates.length ? removalPlates.map(({ name }) => name) : hiddenSeparations,
     [hiddenSeparations, removalPlates],
@@ -189,10 +190,12 @@ function App() {
       window.devicePixelRatio || 1,
       preflightStatus === "ready" ? previewHiddenSeparations : [],
       preflightStatus === "ready" && overprintSimulation,
+      preflightStatus === "ready" ? removalPlates : [],
     )
   }, [
     document,
     previewHiddenSeparations,
+    removalPlates,
     overprintSimulation,
     preflightStatus,
     renderPage,
@@ -485,13 +488,14 @@ function App() {
               coverageError={coverageError}
               hiddenSeparations={previewHiddenSeparations}
               separationPreviewActive={separationPreviewActive}
-              overprintSimulation={overprintSimulation}
+              overprintSimulation={overprintSimulation && !removalPreview}
               onToggleOverprint={() => setOverprintSimulation((current) => !current)}
               onToggleSeparation={toggleSeparation}
               onIsolateSeparation={isolateSeparation}
               onShowAllSeparations={showAllSeparations}
               separationExport={separationExport}
               removalPlates={removalPlates}
+              removalPreviewReady={removalPreviewReady}
               onChangeRemovalPlates={setRemovalPlates}
               onExportSeparations={exportSeparations}
               sampleStatus={sampleStatus}

@@ -11,6 +11,7 @@ type SeparationExportProps = {
   coverage: InkCoverageReport | null
   coveragePending: boolean
   selection: SeparationExportSelection[]
+  previewReady: boolean
   result: SeparationExportStatus
   onChangeSelection: (plates: SeparationExportSelection[]) => void
   onExport: (plates: SeparationExportSelection[]) => void
@@ -25,6 +26,7 @@ export function SeparationExport({
   coverage,
   coveragePending,
   selection,
+  previewReady,
   result,
   onChangeSelection,
   onExport,
@@ -59,7 +61,7 @@ export function SeparationExport({
       aria-busy={working}
       onSubmit={(event) => {
         event.preventDefault()
-        if (selection.length > 0 && !working) onExport(selection)
+        if (selection.length > 0 && previewReady && !working) onExport(selection)
       }}
     >
       <div className="separation-export__heading">
@@ -100,8 +102,8 @@ export function SeparationExport({
           ))}
         </div>
       </details>
-      <p className="helper-copy">Checked plates are hidden in the preview and removed from every page of the PDF copy.</p>
-      <button type="submit" disabled={selection.length === 0 || working}>
+      <p className="helper-copy">The preview shows the PDF copy, including white areas left by knockout objects.</p>
+      <button type="submit" disabled={selection.length === 0 || !previewReady || working}>
         {working ? "Creating PDF…" : "Create PDF copy"}
       </button>
       {currentResult?.status === "error" && (

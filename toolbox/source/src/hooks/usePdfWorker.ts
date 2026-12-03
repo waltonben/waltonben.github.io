@@ -25,6 +25,7 @@ type RenderedPage = {
   zoom: number
   rotation: PageRotation
   separationPreview: boolean
+  removalKey: string | null
   pixels: Uint8ClampedArray<ArrayBuffer>
 }
 
@@ -145,6 +146,7 @@ export function usePdfWorker() {
                 zoom: response.zoom,
                 rotation: response.rotation,
                 separationPreview: response.separationPreview,
+                removalKey: response.removalKey,
                 pixels: new Uint8ClampedArray(response.pixels),
               },
             }
@@ -278,7 +280,12 @@ export function usePdfWorker() {
           }
           if (response.scope === "render" && response.requestId !== newestRenderRequestRef.current) return
           if (response.scope === "document" && response.requestId !== newestLoadRequestRef.current) return
-          setState((current) => ({ ...current, status: "error", error: response.message }))
+          setState((current) => ({
+            ...current,
+            status: "error",
+            error: response.message,
+            renderedPage: response.code === "REMOVAL_PREVIEW_FAILED" ? null : current.renderedPage,
+          }))
           break
         case "DOCUMENT_CLOSED":
           break
@@ -416,6 +423,7 @@ export function usePdfWorker() {
       pixelRatio: number,
       hiddenSeparations: string[],
       overprintSimulation: boolean,
+      removalPlates: SeparationExportSelection[],
     ) => {
       const document = state.document
       if (!document) return
@@ -435,6 +443,7 @@ export function usePdfWorker() {
         pixelRatio,
         hiddenSeparations,
         overprintSimulation,
+        removalPlates,
       })
     },
     [nextRequestId, post, state.document],
