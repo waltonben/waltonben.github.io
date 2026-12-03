@@ -15,7 +15,8 @@ const tiles = computed(() => Array.from({ length: props.items.length ? side * si
   const itemIndex = (index * 5 + Math.floor(index / side) * 3) % props.items.length
   const item = props.items[itemIndex]!
   const width = 174 + (index * 17 % 37)
-  return { index, itemIndex, item, width, height: item.format === 'portrait' ? width * 1.27 : item.format === 'landscape' ? width * .74 : width }
+  const initial = projectTile((index % side - 4) * step, (Math.floor(index / side) - 4) * step, 300)
+  return { index, itemIndex, item, width, height: item.format === 'portrait' ? width * 1.27 : item.format === 'landscape' ? width * .74 : width, initialTransform: `translate3d(${initial.x}px,${initial.y}px,0) translate(-50%,-50%) scale(${initial.scale})`, initialOpacity: Math.min(1, initial.scale * 4.5), initiallyHidden: initial.scale < .08 }
 }))
 
 let tileNodes: HTMLButtonElement[] = []
@@ -189,7 +190,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="play-experience">
     <div ref="field" class="play-field" :class="{ 'is-dragging': dragging }" role="region" tabindex="0" aria-label="Interactive artwork gallery. Drag to explore, use arrow keys to move, and press Enter to open the centred artwork." @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp" @pointerleave="onPointerLeave" @wheel="onWheel" @keydown="onKeydown">
-      <button v-for="tile in tiles" :key="tile.index" class="play-tile" type="button" tabindex="-1" :data-item-index="tile.itemIndex" :aria-label="`View ${tile.item.title}`" :style="{ width: `${tile.width}px`, height: `${tile.height}px` }" @click="onTileClick($event, tile.itemIndex)">
+      <button v-for="tile in tiles" :key="tile.index" class="play-tile" type="button" tabindex="-1" :data-item-index="tile.itemIndex" :aria-label="`View ${tile.item.title}`" :aria-hidden="tile.initiallyHidden" :style="{ width: `${tile.width}px`, height: `${tile.height}px`, '--tile-start': tile.initialTransform, '--tile-opacity': tile.initialOpacity }" @click="onTileClick($event, tile.itemIndex)">
         <img :src="media(tile.item.image)" alt="" width="400" height="400" decoding="async" draggable="false">
       </button>
       <p v-if="!items.length" class="play-empty">More ideas on the way.</p>
