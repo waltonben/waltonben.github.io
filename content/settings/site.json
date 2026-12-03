@@ -1,0 +1,18 @@
+{
+  "name": "Ben Walton",
+  "introduction": "Thoughtful design. From the first idea to the final detail.",
+  "description": "The personal portfolio of Ben Walton. Selected work across design, print and digital experiences.",
+  "email": "",
+  "socials": [],
+  "about": {
+    "heading": "Hello, I’m Ben.",
+    "introduction": "Working across design, print and digital. Bringing ideas into the real world.",
+    "portrait": "",
+    "portraitAlt": "Portrait of Ben Walton",
+    "paragraphs": [
+      { "text": "This is a space for the ideas, details and projects that make up my practice." },
+      { "text": "A fuller introduction is coming soon. In the meantime, take a look around the selected work." }
+    ],
+    "areas": [{ "name": "Brand identity" }, { "name": "Print & packaging" }, { "name": "Digital experiences" }]
+  }
+}

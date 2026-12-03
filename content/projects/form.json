@@ -1,0 +1,69 @@
+{
+  "title": "Form",
+  "slug": "form",
+  "category": "Packaging + identity",
+  "year": "2026",
+  "order": 3,
+  "published": true,
+  "sample": true,
+  "thumbnail": "/uploads/samples/form.svg",
+  "thumbnailAlt": "Form: original sample artwork for the portfolio layout",
+  "introduction": "Everyday objects, carefully considered.",
+  "hero": "/uploads/samples/form.svg",
+  "heroAlt": "Form sample design presentation",
+  "overviewImage": "/uploads/samples/form.svg",
+  "overviewAlt": "Form sample artwork detail",
+  "overview": "This is a sample project, created to demonstrate the portfolio layout. Replace these images and this text with your own work in the project editor.",
+  "problem": "Use this space to describe the brief, the challenge and what the project needed to achieve.",
+  "solution": "Explain your approach, the decisions behind the design and how the final outcome answers the brief.",
+  "links": [],
+  "sections": [
+    {
+      "type": "text",
+      "heading": "The idea",
+      "text": "A place for the thinking behind the work. Use this section to tell the story, explain a detail or give the images a little more context."
+    },
+    {
+      "type": "image",
+      "heading": "In detail",
+      "image": "/uploads/samples/form.svg",
+      "alt": "Form sample artwork",
+      "caption": "Original sample artwork \u2014 replace with your project imagery."
+    },
+    {
+      "type": "pair",
+      "heading": "Explorations",
+      "items": [
+        {
+          "src": "/uploads/samples/common.svg",
+          "alt": "Sample supporting artwork, first layout"
+        },
+        {
+          "src": "/uploads/samples/edition.svg",
+          "alt": "Sample supporting artwork, second layout"
+        }
+      ]
+    },
+    {
+      "type": "gallery",
+      "heading": "A closer look",
+      "items": [
+        {
+          "src": "/uploads/samples/form.svg",
+          "alt": "Form sample design",
+          "caption": "01 \u2014 Sample project presentation"
+        },
+        {
+          "src": "/uploads/samples/common.svg",
+          "alt": "Alternative sample presentation",
+          "caption": "02 \u2014 Supporting visual"
+        },
+        {
+          "src": "/uploads/samples/edition.svg",
+          "alt": "Another sample presentation",
+          "caption": "03 \u2014 Supporting visual"
+        }
+      ]
+    }
+  ]
+}
