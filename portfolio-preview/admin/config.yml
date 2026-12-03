@@ -42,7 +42,7 @@
           "widget": "string",
           "hint": "Lowercase words separated by hyphens. The addresses impo, pdf and ripkit are reserved for your existing apps.",
           "pattern": [
-            "^(?!(?:about|admin|uploads|impo|pdf|ripkit|404|200)$)[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "^(?!(?:about|play|admin|uploads|impo|pdf|ripkit|404|200|portfolio-preview)$)[a-z0-9]+(?:-[a-z0-9]+)*$",
             "Use lowercase letters, numbers and hyphens; avoid reserved names."
           ]
         },
@@ -338,6 +338,69 @@
                   "name": "text",
                   "widget": "text",
                   "required": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "play",
+      "label": "Play gallery",
+      "files": [
+        {
+          "name": "gallery",
+          "label": "Artwork & explorations",
+          "file": "content/play/gallery.json",
+          "format": "json",
+          "fields": [
+            {
+              "label": "Artworks",
+              "name": "items",
+              "widget": "list",
+              "default": [],
+              "collapsed": true,
+              "summary": "{{fields.title}}",
+              "fields": [
+                {
+                  "label": "Artwork title",
+                  "name": "title",
+                  "widget": "string"
+                },
+                {
+                  "label": "Image",
+                  "name": "image",
+                  "widget": "image"
+                },
+                {
+                  "label": "Image description (alt text)",
+                  "name": "alt",
+                  "widget": "string"
+                },
+                {
+                  "label": "Caption",
+                  "name": "caption",
+                  "widget": "string",
+                  "required": false
+                },
+                {
+                  "label": "Card shape",
+                  "name": "format",
+                  "widget": "select",
+                  "options": [
+                    "portrait",
+                    "square",
+                    "landscape"
+                  ],
+                  "default": "square"
+                },
+                {
+                  "label": "Related project address",
+                  "name": "project",
+                  "widget": "string",
+                  "required": false,
+                  "hint": "Optional: enter the project address without slashes, e.g. field."
                 }
               ]
             }
