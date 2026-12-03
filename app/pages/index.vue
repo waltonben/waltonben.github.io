@@ -6,7 +6,6 @@ useSeoMeta({ title: `${site.name} — Design & Creative`, description: site.desc
 <template>
   <main id="main">
     <section class="hero shell">
-      <BenMonogram />
       <h1>{{ site.introduction }}</h1>
       <a class="hero-down" href="#works" aria-label="View selected work">↓</a>
     </section>
