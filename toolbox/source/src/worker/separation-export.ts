@@ -1,4 +1,5 @@
 import * as mupdf from "mupdf"
+import type { SeparationExportSelection } from "./messages"
 import { nameAt, walkPdfObjects } from "./pdf-objects"
 import { removeProcessPlate } from "./process-plate-export"
 import { stripSpotPainting } from "./spot-plate-export"
@@ -131,7 +132,13 @@ function usesSpotPlate(object: mupdf.PDFObject, ink: string) {
   }
 }
 
-export function exportWithoutSeparation(bytes: ArrayBuffer, ink: string, kind: "spot" | "process") {
+export function exportWithoutSeparations(bytes: ArrayBuffer, plates: SeparationExportSelection[]) {
+  const uniquePlates = [...new Map(plates.map((plate) => [plate.kind + ":" + plate.name, plate])).values()]
+  if (uniquePlates.length === 0) throw new Error("Select at least one plate.")
+  const orderedPlates = [
+    ...uniquePlates.filter((plate) => plate.kind === "spot"),
+    ...uniquePlates.filter((plate) => plate.kind === "process"),
+  ]
   const document = new mupdf.PDFDocument(bytes)
   const trailer = document.getTrailer()
   try {
@@ -140,12 +147,19 @@ export function exportWithoutSeparation(bytes: ArrayBuffer, ink: string, kind: "
       throw new Error("The PDF had to be repaired on opening. Save a repaired copy before removing a plate.")
     }
 
-    if (kind === "spot") {
-      removeSpotPlate(document, trailer, ink)
-    } else {
-      const channel = PROCESS_PLATES.indexOf(ink)
-      if (channel < 0) throw new Error("Select a CMYK process plate.")
-      removeProcessPlate(document, trailer, channel)
+    for (const { name, kind } of orderedPlates) {
+      try {
+        if (kind === "spot") {
+          removeSpotPlate(document, trailer, name)
+        } else {
+          const channel = PROCESS_PLATES.indexOf(name)
+          if (channel < 0) throw new Error("Select a CMYK process plate.")
+          removeProcessPlate(document, trailer, channel)
+        }
+      } catch (error) {
+        const detail = error instanceof Error ? " " + error.message : ""
+        throw new Error("Could not remove “" + name + "”." + detail)
+      }
     }
 
     const saved = document.saveToBuffer("garbage=1,compress")

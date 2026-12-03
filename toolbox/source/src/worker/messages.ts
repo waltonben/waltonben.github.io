@@ -176,21 +176,20 @@ export type ExtractVectorPathsRequest = {
   separationNames: string[]
 }
 
+export type SeparationExportSelection = { name: string; kind: "spot" | "process" }
+
 export type ExportSeparationRequest = {
-  type: "EXPORT_WITHOUT_SEPARATION"
+  type: "EXPORT_WITHOUT_SEPARATIONS"
   requestId: number
   documentId: string
-  name: string
-  kind: "spot" | "process"
+  plates: SeparationExportSelection[]
 }
-
-export type SeparationExportSelection = Pick<ExportSeparationRequest, "name" | "kind">
 
 export type SeparationExportStatus =
   | { status: "idle" }
-  | ({ status: "working" } & SeparationExportSelection)
-  | ({ status: "ready"; url: string; fileName: string } & SeparationExportSelection)
-  | ({ status: "error"; message: string } & SeparationExportSelection)
+  | { status: "working"; plates: SeparationExportSelection[] }
+  | { status: "ready"; plates: SeparationExportSelection[]; url: string; fileName: string }
+  | { status: "error"; plates: SeparationExportSelection[]; message: string }
 
 export type WorkerRequest =
   | LoadDocumentRequest

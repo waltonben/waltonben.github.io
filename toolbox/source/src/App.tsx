@@ -14,7 +14,7 @@ import type { MeasurementSelection } from "./components/MeasureOverlay"
 import { PdfCanvas } from "./components/PdfCanvas"
 import { PreflightPanel } from "./components/PreflightPanel"
 import { usePdfWorker } from "./hooks/usePdfWorker"
-import type { PageRotation, PageSize } from "./worker/messages"
+import type { PageRotation, PageSize, SeparationExportSelection } from "./worker/messages"
 
 const numberFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 const measurementFormatter = new Intl.NumberFormat(undefined, {
@@ -89,7 +89,7 @@ function App() {
     sampleColor,
     extractVectorPaths,
     closeDocument,
-    exportSeparation,
+    exportSeparations,
   } = usePdfWorker()
   const canvasViewportRef = useRef<HTMLDivElement>(null)
   const panRef = useRef<{
@@ -106,6 +106,7 @@ function App() {
   const [isPanning, setIsPanning] = useState(false)
   const [sampleMarker, setSampleMarker] = useState<{ x: number; y: number } | null>(null)
   const [hiddenSeparations, setHiddenSeparations] = useState<string[]>([])
+  const [removalPlates, setRemovalPlates] = useState<SeparationExportSelection[]>([])
   const [overprintSimulation, setOverprintSimulation] = useState(false)
   const [measureActive, setMeasureActive] = useState(false)
   const [selectedMeasureInk, setSelectedMeasureInk] = useState("")
@@ -131,7 +132,13 @@ function App() {
     ],
     [preflight, zeroCoverageNames],
   )
-  const separationPreviewActive = hiddenSeparations.length > 0
+  const removalPreview = removalPlates.length > 0
+  const previewHiddenSeparations = useMemo(
+    () => removalPlates.length ? removalPlates.map(({ name }) => name) : hiddenSeparations,
+    [hiddenSeparations, removalPlates],
+  )
+  const separationPreviewActive = previewHiddenSeparations.length > 0
+  const measureVisible = measureActive && !removalPreview
   const proofPreviewActive = separationPreviewActive || overprintSimulation
   const measurableSeparationNames = useMemo(
     () =>
@@ -180,12 +187,12 @@ function App() {
       zoom,
       rotation,
       window.devicePixelRatio || 1,
-      preflightStatus === "ready" ? hiddenSeparations : [],
+      preflightStatus === "ready" ? previewHiddenSeparations : [],
       preflightStatus === "ready" && overprintSimulation,
     )
   }, [
     document,
-    hiddenSeparations,
+    previewHiddenSeparations,
     overprintSimulation,
     preflightStatus,
     renderPage,
@@ -199,6 +206,7 @@ function App() {
     inspectDocument()
     setSampleMarker(null)
     setHiddenSeparations([])
+    setRemovalPlates([])
     setOverprintSimulation(false)
     setMeasureActive(false)
     setSelectedMeasureInk("")
@@ -236,7 +244,7 @@ function App() {
 
   useEffect(() => {
     setSampleMarker(null)
-  }, [hiddenSeparations, overprintSimulation, rotation])
+  }, [previewHiddenSeparations, overprintSimulation, rotation])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -475,7 +483,7 @@ function App() {
               coverageStatus={coverageStatus}
               coverage={coverage}
               coverageError={coverageError}
-              hiddenSeparations={hiddenSeparations}
+              hiddenSeparations={previewHiddenSeparations}
               separationPreviewActive={separationPreviewActive}
               overprintSimulation={overprintSimulation}
               onToggleOverprint={() => setOverprintSimulation((current) => !current)}
@@ -483,7 +491,9 @@ function App() {
               onIsolateSeparation={isolateSeparation}
               onShowAllSeparations={showAllSeparations}
               separationExport={separationExport}
-              onExportSeparation={exportSeparation}
+              removalPlates={removalPlates}
+              onChangeRemovalPlates={setRemovalPlates}
+              onExportSeparations={exportSeparations}
               sampleStatus={sampleStatus}
               sample={sample}
               sampleError={sampleError}
@@ -548,11 +558,11 @@ function App() {
                     ↷
                   </button>
                   <button
-                    className={`measure-tool ${measureActive ? "measure-tool--active" : ""}`}
+                    className={`measure-tool ${measureVisible ? "measure-tool--active" : ""}`}
                     type="button"
                     aria-label="Toggle vector measurement tool"
-                    aria-pressed={measureActive}
-                    disabled={!selectedMeasurementGroup}
+                    aria-pressed={measureVisible}
+                    disabled={!selectedMeasurementGroup || removalPreview}
                     title={
                       vectorStatus === "loading"
                         ? "Extracting named-separation vector paths…"
@@ -570,13 +580,13 @@ function App() {
               <div className="workspace__status-group">
                 {proofPreviewActive && (
                   <span className="separation-preview-badge">
-                    {separationPreviewActive ? "Filtered proof" : "Overprint proof"}
+                    {removalPreview ? "Removal preview" : separationPreviewActive ? "Filtered proof" : "Overprint proof"}
                   </span>
                 )}
                 <span className={`render-status render-status--${status}`}>{statusText}</span>
               </div>
             </div>
-            {measureActive && selectedMeasurementGroup && (
+            {measureVisible && selectedMeasurementGroup && (
               <section className="measurement-panel" aria-label="Vector measurement">
                 <div className="measurement-panel__heading">
                   <div>
@@ -685,7 +695,7 @@ function App() {
                         />
                       )}
                     </div>
-                    {measureActive && selectedMeasurementGroup && (
+                    {measureVisible && selectedMeasurementGroup && (
                       <Suspense fallback={null}>
                         <MeasureOverlay
                           width={renderedPage.cssWidth}

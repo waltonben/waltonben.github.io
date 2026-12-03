@@ -12,7 +12,7 @@ import {
   type WorkerRequest,
   type WorkerResponse,
 } from "./messages"
-import { exportWithoutSeparation } from "./separation-export"
+import { exportWithoutSeparations } from "./separation-export"
 import { preflightPdf } from "./preflight"
 import { calculateInkCoverage } from "./coverage"
 import { extractVectorPaths as extractVectorGeometry } from "./vector-paths"
@@ -600,7 +600,7 @@ function extractVectorPaths(request: Extract<WorkerRequest, { type: "EXTRACT_VEC
   }
 }
 
-async function exportSeparation(request: Extract<WorkerRequest, { type: "EXPORT_WITHOUT_SEPARATION" }>) {
+async function exportSeparation(request: Extract<WorkerRequest, { type: "EXPORT_WITHOUT_SEPARATIONS" }>) {
   const source = activeSourceFile
   if (!source || activeDocumentId !== request.documentId) {
     post(errorResponse("The original PDF is no longer open.", "export", "STALE_DOCUMENT", request.requestId))
@@ -610,7 +610,7 @@ async function exportSeparation(request: Extract<WorkerRequest, { type: "EXPORT_
   try {
     const input = await source.arrayBuffer()
     if (activeDocumentId !== request.documentId) return
-    const bytes = exportWithoutSeparation(input, request.name, request.kind)
+    const bytes = exportWithoutSeparations(input, request.plates)
     post({
       type: "SEPARATION_EXPORTED",
       requestId: request.requestId,
@@ -647,7 +647,7 @@ self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
     case "EXTRACT_VECTOR_PATHS":
       extractVectorPaths(request)
       break
-    case "EXPORT_WITHOUT_SEPARATION":
+    case "EXPORT_WITHOUT_SEPARATIONS":
       void exportSeparation(request)
       break
     case "CLOSE_DOCUMENT":

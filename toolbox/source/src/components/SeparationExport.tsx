@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useId } from "react"
 import type {
   DocumentPreflight,
   InkCoverageReport,
@@ -10,19 +10,28 @@ type SeparationExportProps = {
   preflight: DocumentPreflight
   coverage: InkCoverageReport | null
   coveragePending: boolean
+  selection: SeparationExportSelection[]
   result: SeparationExportStatus
-  onExport: (selection: SeparationExportSelection) => void
+  onChangeSelection: (plates: SeparationExportSelection[]) => void
+  onExport: (plates: SeparationExportSelection[]) => void
 }
 
 function selectionKey({ name, kind }: SeparationExportSelection) {
   return kind + ":" + name
 }
 
-export function SeparationExport({ preflight, coverage, coveragePending, result, onExport }: SeparationExportProps) {
-  const selectId = useId()
-  const [selectedKey, setSelectedKey] = useState("")
-  // Coverage currently measures the first page. A blank plate on that page
-  // may still carry ink later in a multi-page document.
+export function SeparationExport({
+  preflight,
+  coverage,
+  coveragePending,
+  selection,
+  result,
+  onChangeSelection,
+  onExport,
+}: SeparationExportProps) {
+  const headingId = useId()
+  // Coverage measures the first page. A blank plate on that page may still
+  // carry ink later in a multi-page document.
   const processPlates = preflight.processColors
     .filter((name) => {
       if (preflight.totalPages !== 1) return true
@@ -33,48 +42,68 @@ export function SeparationExport({ preflight, coverage, coveragePending, result,
   const spotPlates = preflight.spotColors
     .filter((spot) => spot.status === "used")
     .map(({ name }) => ({ name, kind: "spot" as const }))
-  const selection = [...processPlates, ...spotPlates].find((plate) => selectionKey(plate) === selectedKey)
+  const groups = [
+    { label: "Process", plates: processPlates },
+    { label: "Spot and technical inks", plates: spotPlates },
+  ]
+  const selectedKeys = new Set(selection.map(selectionKey))
   const working = result.status === "working"
-  const currentResult = result.status !== "idle" && selectionKey(result) === selectedKey ? result : null
+  const currentResult = result.status !== "idle" && result.plates === selection ? result : null
 
   if (!processPlates.length && !spotPlates.length) return null
 
   return (
     <form
       className="separation-export"
+      aria-labelledby={headingId}
       aria-busy={working}
       onSubmit={(event) => {
         event.preventDefault()
-        if (selection && !working) onExport(selection)
+        if (selection.length > 0 && !working) onExport(selection)
       }}
     >
-      <label className="section-label" htmlFor={selectId}>Remove a separation</label>
-      <select
-        id={selectId}
-        value={selectedKey}
-        disabled={working}
-        onChange={(event) => setSelectedKey(event.target.value)}
-      >
-        <option value="">Choose a plate</option>
-        {processPlates.length > 0 && (
-          <optgroup label="Process">
-            {processPlates.map((plate) =>
-              <option key={selectionKey(plate)} value={selectionKey(plate)}>{plate.name}</option>,
-            )}
-          </optgroup>
+      <div className="separation-export__heading">
+        <span id={headingId} className="section-label">Remove separations</span>
+        {selection.length > 0 && (
+          <button
+            className="separation-export__clear"
+            type="button"
+            disabled={working}
+            onClick={() => onChangeSelection([])}
+          >
+            Clear selection
+          </button>
         )}
-        {spotPlates.length > 0 && (
-          <optgroup label="Spot and technical inks">
-            {spotPlates.map((plate) =>
-              <option key={selectionKey(plate)} value={selectionKey(plate)}>{plate.name}</option>,
-            )}
-          </optgroup>
-        )}
-      </select>
-      <button type="submit" disabled={!selection || working}>
+      </div>
+      <details className="separation-export__picker">
+        <summary>{selection.length > 0 ? selection.length + " selected" : "Choose plates"}</summary>
+        <div className="separation-export__options">
+          {groups.filter(({ plates }) => plates.length > 0).map(({ label, plates }) => (
+            <fieldset key={label} disabled={working}>
+              <legend>{label}</legend>
+              {plates.map((plate) => {
+                const key = selectionKey(plate)
+                return (
+                  <label key={key}>
+                    <input
+                      type="checkbox"
+                      checked={selectedKeys.has(key)}
+                      onChange={(event) => onChangeSelection(event.target.checked
+                        ? [...selection, plate]
+                        : selection.filter((item) => selectionKey(item) !== key))}
+                    />
+                    {plate.name}
+                  </label>
+                )
+              })}
+            </fieldset>
+          ))}
+        </div>
+      </details>
+      <p className="helper-copy">Checked plates are hidden in the preview and removed from every page of the PDF copy.</p>
+      <button type="submit" disabled={selection.length === 0 || working}>
         {working ? "Creating PDF…" : "Create PDF copy"}
       </button>
-      <p className="helper-copy">Removes the selected plate from every page of the exported copy.</p>
       {currentResult?.status === "error" && (
         <p className="inline-error" role="alert">{currentResult.message}</p>
       )}

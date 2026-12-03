@@ -22,7 +22,9 @@ type PreflightPanelProps = {
   onIsolateSeparation: (name: string) => void
   onShowAllSeparations: () => void
   separationExport: SeparationExportStatus
-  onExportSeparation: (selection: SeparationExportSelection) => void
+  removalPlates: SeparationExportSelection[]
+  onChangeRemovalPlates: (plates: SeparationExportSelection[]) => void
+  onExportSeparations: (plates: SeparationExportSelection[]) => void
   onToggleOverprint: () => void
   sampleStatus: "idle" | "loading" | "ready" | "error"
   sample: ColorSample | null
@@ -59,7 +61,9 @@ export function PreflightPanel({
   onIsolateSeparation,
   onShowAllSeparations,
   separationExport,
-  onExportSeparation,
+  removalPlates,
+  onChangeRemovalPlates,
+  onExportSeparations,
   onToggleOverprint,
   sampleStatus,
   sample,
@@ -93,6 +97,7 @@ export function PreflightPanel({
 
   const primaryIntent = preflight.outputIntents[0]
   const hiddenSeparationNames = new Set(hiddenSeparations)
+  const removalPreview = removalPlates.length > 0
   const coverageByName = new Map(coverage?.channels.map((channel) => [channel.name, channel]))
   const hasVisibleCoverage = (name: string) =>
     coverageStatus !== "ready" ||
@@ -167,7 +172,7 @@ export function PreflightPanel({
           </span>
           <button
             type="button"
-            disabled={!separationPreviewActive}
+            disabled={!separationPreviewActive || removalPreview}
             onClick={onShowAllSeparations}
           >
             Show all
@@ -198,12 +203,14 @@ export function PreflightPanel({
                   type="button"
                   aria-label={`${isVisible ? "Hide" : "Show"} ${name} separation`}
                   aria-pressed={isVisible}
+                  disabled={removalPreview}
                   onClick={() => onToggleSeparation(name)}
                 />
                 <span>{name}</span>
                 <button
                   className="ink-row__solo"
                   type="button"
+                  disabled={removalPreview}
                   aria-label={`Isolate ${name} separation`}
                   onClick={() => onIsolateSeparation(name)}
                 >
@@ -226,6 +233,7 @@ export function PreflightPanel({
                   type="button"
                   aria-label={`${isVisible ? "Hide" : "Show"} ${spot.name} separation`}
                   aria-pressed={isVisible}
+                  disabled={removalPreview}
                   onClick={() => onToggleSeparation(spot.name)}
                 >
                   {spot.role === "ink" && spot.previewColor
@@ -238,6 +246,7 @@ export function PreflightPanel({
                 <button
                   className="ink-row__solo"
                   type="button"
+                  disabled={removalPreview}
                   aria-label={`Isolate ${spot.name} separation`}
                   onClick={() => onIsolateSeparation(spot.name)}
                 >
@@ -254,7 +263,7 @@ export function PreflightPanel({
         {coverageStatus === "error" && coverageError && (
           <p className="inline-error coverage-error">{coverageError}</p>
         )}
-        {(separationPreviewActive || overprintSimulation) && (
+        {!removalPreview && (separationPreviewActive || overprintSimulation) && (
           <p className="separation-preview-note">
             {overprintSimulation
               ? "Overprint simulation is enabled for this proof preview."
@@ -265,8 +274,10 @@ export function PreflightPanel({
           preflight={preflight}
           coverage={coverage}
           coveragePending={coverageStatus === "idle" || coverageStatus === "loading"}
+          selection={removalPlates}
           result={separationExport}
-          onExport={onExportSeparation}
+          onChangeSelection={onChangeRemovalPlates}
+          onExport={onExportSeparations}
         />
       </div>
 

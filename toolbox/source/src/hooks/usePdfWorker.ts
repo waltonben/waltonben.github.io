@@ -84,11 +84,12 @@ export function usePdfWorker() {
   const newestSampleRequestRef = useRef(0)
   const newestVectorRequestRef = useRef(0)
   const loadTokenRef = useRef(0)
-  const exportJobRef = useRef<(SeparationExportSelection & {
+  const exportJobRef = useRef<{
+    plates: SeparationExportSelection[]
     requestId: number
     documentId: string
     fileName: string
-  }) | null>(null)
+  } | null>(null)
   const exportUrlRef = useRef<string | null>(null)
 
   const clearExport = useCallback(() => {
@@ -223,7 +224,7 @@ export function usePdfWorker() {
           exportJobRef.current = null
           setState((current) => ({
             ...current,
-            separationExport: { status: "ready", url, fileName: job.fileName, name: job.name, kind: job.kind },
+            separationExport: { status: "ready", url, fileName: job.fileName, plates: job.plates },
           }))
           break
         }
@@ -234,7 +235,7 @@ export function usePdfWorker() {
             exportJobRef.current = null
             setState((current) => ({
               ...current,
-              separationExport: { status: "error", name: job.name, kind: job.kind, message: response.message },
+              separationExport: { status: "error", plates: job.plates, message: response.message },
             }))
             return
           }
@@ -463,18 +464,18 @@ export function usePdfWorker() {
     [nextRequestId, post, state.document],
   )
 
-  const exportSeparation = useCallback((selection: SeparationExportSelection) => {
+  const exportSeparations = useCallback((plates: SeparationExportSelection[]) => {
     const document = state.document
-    if (!document || exportJobRef.current || !workerRef.current) return
+    if (!document || plates.length === 0 || exportJobRef.current || !workerRef.current) return
 
     clearExport()
     const requestId = nextRequestId()
-    const name = selection.name
-    const safeName = name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || "plate"
-    const fileName = document.fileName.replace(/\.pdf$/i, "") + "-without-" + safeName + ".pdf"
-    exportJobRef.current = { ...selection, requestId, documentId: document.documentId, fileName }
-    setState((current) => ({ ...current, separationExport: { ...selection, status: "working" } }))
-    post({ ...selection, type: "EXPORT_WITHOUT_SEPARATION", requestId, documentId: document.documentId })
+    const singleName = plates[0].name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60)
+    const label = plates.length === 1 ? (singleName || "plate") : plates.length + "-plates"
+    const fileName = document.fileName.replace(/\.pdf$/i, "") + "-without-" + label + ".pdf"
+    exportJobRef.current = { plates, requestId, documentId: document.documentId, fileName }
+    setState((current) => ({ ...current, separationExport: { status: "working", plates } }))
+    post({ plates, type: "EXPORT_WITHOUT_SEPARATIONS", requestId, documentId: document.documentId })
   }, [clearExport, nextRequestId, post, state.document])
 
   const closeDocument = useCallback(() => {
@@ -498,6 +499,6 @@ export function usePdfWorker() {
     sampleColor,
     extractVectorPaths,
     closeDocument,
-    exportSeparation,
+    exportSeparations,
   }
 }

@@ -1253,8 +1253,8 @@ button {
   border-top: 1px solid #e0e9ec;
 }
 
-.separation-export select,
-.separation-export button,
+.separation-export__picker,
+.separation-export button[type="submit"],
 .separation-export__download {
   min-width: 0;
   min-height: 32px;
@@ -1267,7 +1267,7 @@ button {
   font-size: 11px;
 }
 
-.separation-export button,
+.separation-export button[type="submit"],
 .separation-export__download {
   cursor: pointer;
   font-weight: 700;
@@ -1280,8 +1280,75 @@ button {
   opacity: 0.48;
 }
 
-.separation-export button:hover:not(:disabled) {
+.separation-export button[type="submit"]:hover:not(:disabled) {
   background: #edf3f5;
+}
+
+.separation-export__heading {
+  display: flex;
+  min-height: 16px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.separation-export__clear {
+  padding: 0;
+  border: 0;
+  color: #4c6b76;
+  background: transparent;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.separation-export__picker {
+  padding: 0;
+}
+
+.separation-export__picker summary {
+  cursor: pointer;
+  padding: 7px 10px;
+  font-weight: 700;
+}
+
+.separation-export__options {
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-top: 1px solid #e0e9ec;
+}
+
+.separation-export__options fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.separation-export__options fieldset + fieldset {
+  margin-top: 8px;
+}
+
+.separation-export__options legend {
+  margin-bottom: 3px;
+  color: #526f79;
+  font-weight: 700;
+}
+
+.separation-export__options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 27px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.separation-export__options input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: #244957;
 }
 
 .separation-export__download {
