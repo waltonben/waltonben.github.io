@@ -3,6 +3,7 @@
 import * as mupdf from "mupdf"
 import {
   MAX_FILE_BYTES,
+  MAX_FILE_MEGABYTES,
   BLEED_POINTS,
   changesPageBoxes,
   editedProofKey,
@@ -218,7 +219,7 @@ function loadDocument(request: Extract<WorkerRequest, { type: "LOAD_DOCUMENT" }>
   if (request.file.size <= 0 || request.file.size > MAX_FILE_BYTES) {
     post(
       errorResponse(
-        "The PDF is empty or exceeds the 250 MB Milestone 1 limit.",
+        `The PDF is empty or exceeds the ${MAX_FILE_MEGABYTES} MB limit.`,
         "document",
         "DOCUMENT_TOO_LARGE",
         request.requestId,

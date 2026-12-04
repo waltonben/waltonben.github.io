@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   MAX_FILE_BYTES,
+  MAX_FILE_MEGABYTES,
   editedProofKey,
   type ColorSample,
   type DocumentPreflight,
@@ -370,7 +371,7 @@ export function usePdfWorker() {
         setState((current) => ({
           ...current,
           status: "error",
-          error: "The PDF must be between 1 byte and 250 MB.",
+          error: `The PDF must be between 1 byte and ${MAX_FILE_MEGABYTES} MB.`,
         }))
         return
       }

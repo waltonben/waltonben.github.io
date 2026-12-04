@@ -1,4 +1,5 @@
-export const MAX_FILE_BYTES = 250 * 1024 * 1024
+export const MAX_FILE_MEGABYTES = 500
+export const MAX_FILE_BYTES = MAX_FILE_MEGABYTES * 1024 * 1024
 export type PageRotation = 0 | 90 | 180 | 270
 export type PdfBox = [number, number, number, number]
 export type PdfMatrix = [number, number, number, number, number, number]

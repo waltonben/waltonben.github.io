@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from "react"
+import { MAX_FILE_MEGABYTES } from "../worker/messages"
 
 type DropZoneProps = {
   disabled?: boolean
@@ -69,7 +70,7 @@ export function DropZone({ disabled = false, compact = false, onFile }: DropZone
       </span>
       <span className="drop-zone__copy">
         <strong>{compact ? "Open another PDF" : "Drop production artwork here"}</strong>
-        {!compact && <small>or click to choose a local PDF · up to 250 MB</small>}
+        {!compact && <small>or click to choose a local PDF · up to {MAX_FILE_MEGABYTES} MB</small>}
       </span>
     </div>
   )
