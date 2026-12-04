@@ -38,7 +38,7 @@ The app is configured for the existing `/toolbox/` GitHub Pages subdirectory. Vi
 - One-click Solo isolation and Show all reset controls.
 - Worker-side process/spot plate caching at the current render scale for responsive repeated toggles.
 - Clear filtered-proof state with composite pixel sampling paused until all inks are restored.
-- Explicit overprint simulation switch, off by default and independent of separation visibility.
+- Solo inspection and an edited preview tied to the PDF export settings.
 - MediaBox, TrimBox, and BleedBox reporting, including per-edge bleed measurements in millimetres.
 
 ### Milestone 4 — vector measurement
@@ -51,7 +51,14 @@ The app is configured for the existing `/toolbox/` GitHub Pages subdirectory. Vi
 - Measurement geometry remains aligned through fit, zoom, pan, and 90-degree rotation.
 - Selectable named-separation target with clear/reset controls; CMYK process plates are excluded, while both technical and Pantone/spot inks can provide measurement geometry.
 
-The current named-ink analysis covers vector paths, text, and image masks. Gradient/shading spot plates and multichannel spot images need the planned lower-level separation API. The overprint switch provides a screen-proof simulation for cached process and named-ink plates; it does not yet reproduce every object-level PDF `OP`, `op`, and `OPM` interaction. Report generation remains for the following slice.
+The current named-ink analysis covers vector paths, text, and image masks. Some shading and multichannel content limits separation editing. Complex overprints that mix process and spot inks can differ from a RIP’s proof.
+
+### Fit trim and add crop marks
+
+- On page 1, choose a named vector separation under **Separations**, select **Fit trim to outline**, then click a closed cut outline. The proposed TrimBox uses the path bounds, including Bézier extrema, and the BleedBox extends 3 mm around it.
+- The solid trim and dashed bleed guides are preview overlays. **Add crop marks** places eight vector strokes outside the bleed area in the exported PDF. **Original crop marks**, when detected, can be switched off independently.
+- The outline selection survives switching off its separation. Other pages retain their page boxes and do not receive generated marks. The original page areas are kept and expanded if the bleed or marks need more room.
+- The BleedBox describes the extent of existing artwork. The Toolbox cannot extend missing bleed artwork.
 
 ## Export without a separation
 

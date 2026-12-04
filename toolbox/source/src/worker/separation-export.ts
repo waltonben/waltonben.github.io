@@ -1,6 +1,7 @@
 import * as mupdf from "mupdf"
 import { removeCropMarks } from "./crop-marks"
-import type { SeparationExportSelection } from "./messages"
+import type { PageEdits, SeparationExportSelection } from "./messages"
+import { applyPageEdits } from "./page-edits"
 import { nameAt, walkPdfObjects } from "./pdf-objects"
 import { removeProcessPlate } from "./process-plate-export"
 import { stripSpotPainting } from "./spot-plate-export"
@@ -133,9 +134,16 @@ function usesSpotPlate(object: mupdf.PDFObject, ink: string) {
   }
 }
 
-export function exportWithoutSeparations(bytes: ArrayBuffer, plates: SeparationExportSelection[]) {
+export function exportWithoutSeparations(
+  bytes: ArrayBuffer,
+  plates: SeparationExportSelection[],
+  pageEdits?: PageEdits,
+  inks: string[] = ["Black", ...PROCESS_PLATES],
+) {
   const uniquePlates = [...new Map(plates.map((plate) => [plate.kind + ":" + plate.name, plate])).values()]
-  if (uniquePlates.length === 0) throw new Error("Select at least one plate.")
+  if (uniquePlates.length === 0 && !pageEdits?.trim && !pageEdits?.cropMarks) {
+    throw new Error("Make an edit before exporting.")
+  }
   const orderedPlates = [
     ...uniquePlates.filter((plate) => plate.kind === "crop-marks"),
     ...uniquePlates.filter((plate) => plate.kind === "spot"),
@@ -146,7 +154,7 @@ export function exportWithoutSeparations(bytes: ArrayBuffer, plates: SeparationE
   try {
     if (!document.hasPermission("edit")) throw new Error("This PDF restricts editing.")
     if (document.wasRepaired()) {
-      throw new Error("The PDF had to be repaired on opening. Save a repaired copy before removing a plate.")
+      throw new Error("The PDF had to be repaired on opening. Save a repaired copy before editing.")
     }
 
     for (const { name, kind } of orderedPlates) {
@@ -164,6 +172,11 @@ export function exportWithoutSeparations(bytes: ArrayBuffer, plates: SeparationE
         const detail = error instanceof Error ? " " + error.message : ""
         throw new Error("Could not remove “" + name + "”." + detail)
       }
+    }
+
+    if (pageEdits?.trim || pageEdits?.cropMarks) {
+      const removed = new Set(plates.map(({ name }) => name))
+      applyPageEdits(document, trailer, pageEdits, inks.filter((name) => !removed.has(name)))
     }
 
     const saved = document.saveToBuffer("garbage=1,compress")

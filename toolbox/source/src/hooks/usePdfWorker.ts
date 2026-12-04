@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   MAX_FILE_BYTES,
+  editedProofKey,
   type ColorSample,
   type DocumentPreflight,
   type DocumentSummary,
   type InkCoverageReport,
   type PageRotation,
+  type PageEdits,
+  type PageRenderedResponse,
   type SeparationExportSelection,
   type SeparationExportStatus,
   type VectorGeometryReport,
@@ -26,6 +29,9 @@ type RenderedPage = {
   rotation: PageRotation
   separationPreview: boolean
   removalKey: string | null
+  pdfToView: PageRenderedResponse["pdfToView"]
+  proofBoxes: PageRenderedResponse["proofBoxes"]
+  pageSize: PageRenderedResponse["pageSize"]
   pixels: Uint8ClampedArray<ArrayBuffer>
 }
 
@@ -86,7 +92,7 @@ export function usePdfWorker() {
   const newestVectorRequestRef = useRef(0)
   const loadTokenRef = useRef(0)
   const exportJobRef = useRef<{
-    plates: SeparationExportSelection[]
+    key: string
     requestId: number
     documentId: string
     fileName: string
@@ -147,6 +153,9 @@ export function usePdfWorker() {
                 rotation: response.rotation,
                 separationPreview: response.separationPreview,
                 removalKey: response.removalKey,
+                pdfToView: response.pdfToView,
+                proofBoxes: response.proofBoxes,
+                pageSize: response.pageSize,
                 pixels: new Uint8ClampedArray(response.pixels),
               },
             }
@@ -226,7 +235,7 @@ export function usePdfWorker() {
           exportJobRef.current = null
           setState((current) => ({
             ...current,
-            separationExport: { status: "ready", url, fileName: job.fileName, plates: job.plates },
+            separationExport: { status: "ready", url, fileName: job.fileName, key: job.key },
           }))
           break
         }
@@ -237,7 +246,7 @@ export function usePdfWorker() {
             exportJobRef.current = null
             setState((current) => ({
               ...current,
-              separationExport: { status: "error", plates: job.plates, message: response.message },
+              separationExport: { status: "error", key: job.key, message: response.message },
             }))
             return
           }
@@ -424,6 +433,7 @@ export function usePdfWorker() {
       hiddenSeparations: string[],
       overprintSimulation: boolean,
       removalPlates: SeparationExportSelection[],
+      pageEdits?: PageEdits,
     ) => {
       const document = state.document
       if (!document) return
@@ -444,6 +454,7 @@ export function usePdfWorker() {
         hiddenSeparations,
         overprintSimulation,
         removalPlates,
+        pageEdits,
       })
     },
     [nextRequestId, post, state.document],
@@ -473,18 +484,21 @@ export function usePdfWorker() {
     [nextRequestId, post, state.document],
   )
 
-  const exportSeparations = useCallback((plates: SeparationExportSelection[]) => {
+  const exportSeparations = useCallback((plates: SeparationExportSelection[], pageEdits?: PageEdits) => {
     const document = state.document
-    if (!document || plates.length === 0 || exportJobRef.current || !workerRef.current) return
+    const key = editedProofKey(plates, pageEdits)
+    if (!document || !key || exportJobRef.current || !workerRef.current) return
 
     clearExport()
     const requestId = nextRequestId()
-    const singleName = plates[0].name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60)
+    const singleName = plates[0]?.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60)
     const label = plates.length === 1 ? (singleName || "plate") : plates.length + "-plates"
-    const fileName = document.fileName.replace(/\.pdf$/i, "") + "-without-" + label + ".pdf"
-    exportJobRef.current = { plates, requestId, documentId: document.documentId, fileName }
-    setState((current) => ({ ...current, separationExport: { status: "working", plates } }))
-    post({ plates, type: "EXPORT_WITHOUT_SEPARATIONS", requestId, documentId: document.documentId })
+    const suffix = (pageEdits?.trim ? "-trimmed" : "") + (pageEdits?.cropMarks ? "-with-crop-marks" : "")
+      + (plates.length ? "-without-" + label : "")
+    const fileName = document.fileName.replace(/\.pdf$/i, "") + suffix + ".pdf"
+    exportJobRef.current = { key, requestId, documentId: document.documentId, fileName }
+    setState((current) => ({ ...current, separationExport: { status: "working", key } }))
+    post({ plates, pageEdits, type: "EXPORT_WITHOUT_SEPARATIONS", requestId, documentId: document.documentId })
   }, [clearExport, nextRequestId, post, state.document])
 
   const closeDocument = useCallback(() => {

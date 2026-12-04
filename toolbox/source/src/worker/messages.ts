@@ -1,5 +1,16 @@
 export const MAX_FILE_BYTES = 250 * 1024 * 1024
 export type PageRotation = 0 | 90 | 180 | 270
+export type PdfBox = [number, number, number, number]
+export type PdfMatrix = [number, number, number, number, number, number]
+export const POINTS_PER_MM = 72 / 25.4
+export const BLEED_POINTS = 3 * POINTS_PER_MM
+
+export type PageEdits = { trim: PdfBox | null; cropMarks: boolean }
+
+export function editedProofKey(plates: SeparationExportSelection[], pageEdits?: PageEdits) {
+  if (pageEdits?.trim || pageEdits?.cropMarks) return JSON.stringify([plates, pageEdits])
+  return plates.length ? JSON.stringify(plates) : null
+}
 
 export type DocumentSummary = {
   documentId: string
@@ -116,7 +127,10 @@ export type VectorPathGroup = {
   name: string
   pathCount: number
   nodes: VectorNode[]
+  outlines: VectorOutline[]
 }
+
+export type VectorOutline = { path: string; bounds: PdfBox }
 
 export type VectorGeometryReport = {
   documentId: string
@@ -147,6 +161,7 @@ export type RenderPageRequest = {
   hiddenSeparations: string[]
   overprintSimulation: boolean
   removalPlates: SeparationExportSelection[]
+  pageEdits?: PageEdits
 }
 
 export type CloseDocumentRequest = {
@@ -185,13 +200,14 @@ export type ExportSeparationRequest = {
   requestId: number
   documentId: string
   plates: SeparationExportSelection[]
+  pageEdits?: PageEdits
 }
 
 export type SeparationExportStatus =
   | { status: "idle" }
-  | { status: "working"; plates: SeparationExportSelection[] }
-  | { status: "ready"; plates: SeparationExportSelection[]; url: string; fileName: string }
-  | { status: "error"; plates: SeparationExportSelection[]; message: string }
+  | { status: "working"; key: string }
+  | { status: "ready"; key: string; url: string; fileName: string }
+  | { status: "error"; key: string; message: string }
 
 export type WorkerRequest =
   | LoadDocumentRequest
@@ -226,6 +242,9 @@ export type PageRenderedResponse = {
   renderScale: number
   separationPreview: boolean
   removalKey: string | null
+  pdfToView: PdfMatrix | null
+  pageSize: PageSize
+  proofBoxes: { trim: PdfBox; bleed: PdfBox } | null
   pixels: ArrayBuffer
 }
 

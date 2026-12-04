@@ -3,6 +3,7 @@
 import * as mupdf from "mupdf"
 import {
   MAX_FILE_BYTES,
+  editedProofKey,
   type ColorSample,
   type DocumentPreflight,
   type DocumentSummary,
@@ -96,6 +97,17 @@ function boxSize([x0, y0, x1, y1]: mupdf.Rect) {
     widthPoints: Math.abs(x1 - x0),
     heightPoints: Math.abs(y1 - y0),
   }
+}
+
+function cropMarkInks() {
+  const spots = activePreflight?.spotColors.filter(({ role, status, pages }) =>
+    role === "ink" && status === "used" && pages.includes(1)) ?? []
+  const process = ["Black", "Cyan", "Magenta", "Yellow"]
+  const artworkProcess = activePreflight?.colorSpaces.some(({ type, pages }) =>
+    (type === "CMYK" || type === "Gray") && pages.includes(1))
+    ? process
+    : []
+  return [...new Set([...artworkProcess, ...spots.map(({ name }) => name), ...process])]
 }
 
 function declaredPageBoxes(page: mupdf.Page) {
@@ -293,7 +305,7 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
   let page: mupdf.Page | null = null
   let pixmap: mupdf.Pixmap | null = null
   const selected = request.removalPlates ?? []
-  const removalKey = selected.length ? JSON.stringify(selected) : null
+  const removalKey = editedProofKey(selected, request.pageEdits)
   const isCurrent = () => newestRenderId === request.requestId && activeDocumentId === request.documentId
 
   try {
@@ -305,7 +317,7 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
         const input = await source.arrayBuffer()
         if (!isCurrent()) return
         clearRemovalPreview()
-        const editedPdf = exportWithoutSeparations(input, selected)
+        const editedPdf = exportWithoutSeparations(input, selected, request.pageEdits, cropMarkInks())
         const document = new mupdf.PDFDocument(editedPdf)
         removalPreview = { key: removalKey, document, processProof: null }
         const processOnly = activePreflight && !activePreflight.spotColors.some((ink) => ink.status === "used")
@@ -404,6 +416,19 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
     }
 
     const rgba = copyRgbPixmapToRgba(pixmap)
+    const pdfTransform = page.isPDF() ? (page as mupdf.PDFPage).getTransform() : null
+    const viewRotation = mupdf.Matrix.rotate(rotation)
+    const viewBounds = mupdf.Rect.transform(page.getBounds("CropBox"), viewRotation)
+    const viewScale = fitScale * zoom
+    const pdfToView = pdfTransform && mupdf.Matrix.concat(
+      mupdf.Matrix.concat(pdfTransform, viewRotation),
+      [viewScale, 0, 0, viewScale, -viewBounds[0] * viewScale, -viewBounds[1] * viewScale],
+    )
+    const pageToPdf = pdfTransform && mupdf.Matrix.invert(pdfTransform)
+    const proofBoxes = pageToPdf && (request.pageEdits?.trim || request.pageEdits?.cropMarks) ? {
+      trim: mupdf.Rect.transform(page.getBounds("TrimBox"), pageToPdf),
+      bleed: mupdf.Rect.transform(page.getBounds("BleedBox"), pageToPdf),
+    } : null
     const response: PageRenderedResponse = {
       type: "PAGE_RENDERED",
       requestId: request.requestId,
@@ -418,6 +443,9 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
       renderScale,
       separationPreview: Boolean(removalKey) || filteredProof,
       removalKey,
+      pdfToView,
+      proofBoxes,
+      pageSize,
       pixels: rgba.buffer,
     }
 
@@ -426,7 +454,7 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
     if (!isCurrent()) return
     const detail = error instanceof Error ? error.message : "MuPDF could not render this page."
     post(errorResponse(
-      removalKey ? "The removal preview could not be created. " + detail : detail,
+      removalKey ? "The edited preview could not be created. " + detail : detail,
       "render",
       removalKey ? "REMOVAL_PREVIEW_FAILED" : "RENDER_FAILED",
       request.requestId,
@@ -654,7 +682,7 @@ async function exportSeparation(request: Extract<WorkerRequest, { type: "EXPORT_
   try {
     const input = await source.arrayBuffer()
     if (activeDocumentId !== request.documentId) return
-    const bytes = exportWithoutSeparations(input, request.plates)
+    const bytes = exportWithoutSeparations(input, request.plates, request.pageEdits, cropMarkInks())
     post({
       type: "SEPARATION_EXPORTED",
       requestId: request.requestId,

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import type {
   ColorSample,
   DocumentPreflight,
@@ -17,6 +18,9 @@ type PreflightPanelProps = {
   removalPlates: SeparationExportSelection[]
   soloPlate: string | null
   exporting: boolean
+  trimControls: ReactNode
+  addCropMarks: boolean
+  onAddCropMarks: (enabled: boolean) => void
   proofPreviewActive: boolean
   onToggleSeparation: (plate: SeparationExportSelection) => void
   onIsolateSeparation: (name: string) => void
@@ -54,6 +58,9 @@ export function PreflightPanel({
   removalPlates,
   soloPlate,
   exporting,
+  trimControls,
+  addCropMarks,
+  onAddCropMarks,
   proofPreviewActive,
   onToggleSeparation,
   onIsolateSeparation,
@@ -218,11 +225,12 @@ export function PreflightPanel({
         {coverageStatus === "error" && coverageError && (
           <p className="inline-error coverage-error">{coverageError}</p>
         )}
+        {trimControls}
       </div>
 
-      {preflight.cropMarks && (
-        <div className="sidebar__section">
-          <span className="section-label">Printer’s marks</span>
+      <div className="sidebar__section">
+        <span className="section-label">Printer’s marks</span>
+        {preflight.cropMarks && (
           <label className="printer-mark">
             <input
               type="checkbox"
@@ -230,10 +238,20 @@ export function PreflightPanel({
               disabled={Boolean(soloPlate) || exporting}
               onChange={() => onToggleSeparation({ name: "Crop marks", kind: "crop-marks" })}
             />
-            Crop marks
+            Original crop marks
           </label>
-        </div>
-      )}
+        )}
+        <label className="printer-mark">
+          <input
+            type="checkbox"
+            checked={addCropMarks}
+            disabled={Boolean(soloPlate) || exporting}
+            onChange={(event) => onAddCropMarks(event.currentTarget.checked)}
+          />
+          Add crop marks
+        </label>
+        {addCropMarks && <p className="helper-copy printer-mark__note">Aligned to the trim, outside the 3 mm bleed.</p>}
+      </div>
 
       <div className="sidebar__section">
         <span className="section-label">Pixel breakdown</span>

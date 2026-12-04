@@ -917,6 +917,63 @@ button {
   accent-color: #244957;
 }
 
+.printer-mark__note {
+  margin-left: 21px;
+}
+
+.trim-controls {
+  margin-top: 14px;
+  border-top: 1px solid #e4ebed;
+  padding-top: 12px;
+}
+
+.trim-controls__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.trim-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.trim-overlay__trim,
+.trim-overlay__bleed,
+.trim-overlay__trace {
+  fill: none;
+  stroke: #00819b;
+  stroke-width: 1.5px;
+}
+
+.trim-overlay__bleed {
+  stroke-dasharray: 5 4;
+}
+
+.trim-overlay__trace {
+  stroke-width: 2px;
+  opacity: 0.7;
+}
+
+.trim-overlay__outline:hover .trim-overlay__trace,
+.trim-overlay__outline:focus-within .trim-overlay__trace {
+  stroke: #00546a;
+  stroke-width: 4px;
+  opacity: 1;
+}
+
+.trim-overlay__target {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
 .ink-row--hidden > span,
 .ink-row--hidden .ink-row__meta {
   opacity: 0.42;

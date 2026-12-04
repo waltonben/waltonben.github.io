@@ -13,8 +13,16 @@ import { DropZone } from "./components/DropZone"
 import type { MeasurementSelection } from "./components/MeasureOverlay"
 import { PdfCanvas } from "./components/PdfCanvas"
 import { PreflightPanel } from "./components/PreflightPanel"
+import { TrimOverlay } from "./components/TrimOverlay"
 import { usePdfWorker } from "./hooks/usePdfWorker"
-import type { PageRotation, PageSize, SeparationExportSelection } from "./worker/messages"
+import {
+  editedProofKey,
+  type PageEdits,
+  type PageRotation,
+  type PageSize,
+  type PdfBox,
+  type SeparationExportSelection,
+} from "./worker/messages"
 
 const numberFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 const measurementFormatter = new Intl.NumberFormat(undefined, {
@@ -109,6 +117,10 @@ function App() {
   const [sampleMarker, setSampleMarker] = useState<{ x: number; y: number } | null>(null)
   const [soloPlate, setSoloPlate] = useState<string | null>(null)
   const [removalPlates, setRemovalPlates] = useState<SeparationExportSelection[]>([])
+  const [trim, setTrim] = useState<PdfBox | null>(null)
+  const [addCropMarks, setAddCropMarks] = useState(false)
+  const [pickingTrim, setPickingTrim] = useState(false)
+  const [selectedTrimInk, setSelectedTrimInk] = useState("")
   const [measureActive, setMeasureActive] = useState(false)
   const [selectedMeasureInk, setSelectedMeasureInk] = useState("")
   const [measurement, setMeasurement] = useState<MeasurementSelection | null>(null)
@@ -128,16 +140,18 @@ function App() {
       ...preflight.spotColors.filter(({ status }) => status === "used").map(({ name }) => name),
     ].filter((name) => name !== soloPlate)
   }, [preflight, soloPlate])
-  const removalPreview = removalPlates.length > 0
-  const canExport = !soloPlate && removalPreview && status === "ready"
-    && renderedPage?.removalKey === JSON.stringify(removalPlates)
-  const currentExport = separationExport.status !== "idle" && separationExport.plates === removalPlates
+  const pageEdits = useMemo<PageEdits>(() => ({ trim, cropMarks: addCropMarks }), [trim, addCropMarks])
+  const proofKey = editedProofKey(removalPlates, pageEdits)
+  const canExport = !soloPlate && Boolean(proofKey) && status === "ready"
+    && renderedPage?.removalKey === proofKey
+  const currentExport = separationExport.status !== "idle" && separationExport.key === proofKey
     ? separationExport
     : null
   const exporting = separationExport.status === "working"
   const downloadUrl = currentExport?.status === "ready" ? currentExport.url : null
-  const measureVisible = measureActive && !removalPreview && !soloPlate
-  const proofPreviewActive = removalPreview || Boolean(soloPlate)
+  const trimPickerVisible = pickingTrim && !soloPlate
+  const proofPreviewActive = Boolean(proofKey || soloPlate)
+  const measureVisible = measureActive && !proofPreviewActive && !trimPickerVisible
   const measurableSeparationNames = useMemo(
     () =>
       preflight?.spotColors
@@ -152,6 +166,14 @@ function App() {
   const measurementGroups = useMemo(() => vectorGeometry?.groups ?? [], [vectorGeometry])
   const selectedMeasurementGroup =
     measurementGroups.find((group) => group.name === selectedMeasureInk) ?? null
+  const trimGroups = measurementGroups.filter((group) => group.outlines.length > 0)
+  const preferredTrimGroup = trimGroups.find(({ name }) => /cut external/i.test(name))
+    ?? trimGroups.find(({ name }) => preflight?.spotColors.some((spot) => spot.name === name && spot.role === "technical"))
+    ?? trimGroups[0]
+  const selectedTrimGroup = trimGroups.find(({ name }) => name === selectedTrimInk) ?? preferredTrimGroup
+  const currentPageSize = !soloPlate && renderedPage?.removalKey === proofKey
+    ? renderedPage.pageSize
+    : document?.firstPage
   const renderedCssWidth = renderedPage?.cssWidth
   const renderedCssHeight = renderedPage?.cssHeight
   const renderedZoom = renderedPage?.zoom
@@ -188,9 +210,11 @@ function App() {
       preflightStatus === "ready" ? soloHiddenSeparations : [],
       preflightStatus === "ready" && Boolean(soloPlate),
       preflightStatus === "ready" && !soloPlate ? removalPlates : [],
+      preflightStatus === "ready" && !soloPlate ? pageEdits : undefined,
     )
   }, [
     document,
+    pageEdits,
     removalPlates,
     soloHiddenSeparations,
     soloPlate,
@@ -207,6 +231,10 @@ function App() {
     setSampleMarker(null)
     setSoloPlate(null)
     setRemovalPlates([])
+    setTrim(null)
+    setAddCropMarks(false)
+    setPickingTrim(false)
+    setSelectedTrimInk("")
     setMeasureActive(false)
     setSelectedMeasureInk("")
     setMeasurement(null)
@@ -243,7 +271,7 @@ function App() {
 
   useEffect(() => {
     setSampleMarker(null)
-  }, [removalPlates, soloPlate, rotation])
+  }, [proofKey, soloPlate, rotation, pickingTrim])
 
   useEffect(() => {
     if (!canExport || !downloadUrl || downloadedUrlRef.current === downloadUrl) return
@@ -436,7 +464,7 @@ function App() {
               type="button"
               disabled={!canExport || exporting}
               title={soloPlate ? "Exit Solo to export the edited proof" : "Export the edited PDF"}
-              onClick={() => exportSeparations(removalPlates)}
+              onClick={() => exportSeparations(removalPlates, pageEdits)}
             >
               {exporting ? "Exporting…" : "Export PDF"}
             </button>
@@ -479,21 +507,21 @@ function App() {
                 <div>
                   <dt>Media</dt>
                   <dd>
-                    {numberFormatter.format(document.firstPage.mediaWidthMillimetres)} ×{" "}
-                    {numberFormatter.format(document.firstPage.mediaHeightMillimetres)} mm
+                    {numberFormatter.format((currentPageSize ?? document.firstPage).mediaWidthMillimetres)} ×{" "}
+                    {numberFormatter.format((currentPageSize ?? document.firstPage).mediaHeightMillimetres)} mm
                   </dd>
                 </div>
                 <div>
                   <dt>Trim</dt>
                   <dd>
-                    {numberFormatter.format(document.firstPage.trimWidthMillimetres)} ×{" "}
-                    {numberFormatter.format(document.firstPage.trimHeightMillimetres)} mm
+                    {numberFormatter.format((currentPageSize ?? document.firstPage).trimWidthMillimetres)} ×{" "}
+                    {numberFormatter.format((currentPageSize ?? document.firstPage).trimHeightMillimetres)} mm
                   </dd>
                 </div>
                 <div>
                   <dt>Bleed</dt>
-                  <dd title={document.firstPage.bleed?.declared ? "Declared PDF BleedBox" : "Calculated from MediaBox and TrimBox"}>
-                    {formatBleed(document.firstPage.bleed)}
+                  <dd title={currentPageSize?.bleed?.declared ? "Declared PDF BleedBox" : "Calculated from MediaBox and TrimBox"}>
+                    {formatBleed((currentPageSize ?? document.firstPage).bleed)}
                   </dd>
                 </div>
               </dl>
@@ -512,6 +540,46 @@ function App() {
               removalPlates={removalPlates}
               soloPlate={soloPlate}
               exporting={exporting}
+              addCropMarks={addCropMarks}
+              onAddCropMarks={setAddCropMarks}
+              trimControls={selectedTrimGroup ? (
+                <div className="trim-controls">
+                  <label className="measurement-target">
+                    <span>Trim separation</span>
+                    <select
+                      value={selectedTrimGroup.name}
+                      disabled={Boolean(soloPlate) || exporting}
+                      onChange={(event) => setSelectedTrimInk(event.currentTarget.value)}
+                    >
+                      {trimGroups.map(({ name }) => <option key={name}>{name}</option>)}
+                    </select>
+                  </label>
+                  <div className="trim-controls__actions">
+                    <button
+                      className="text-button"
+                      type="button"
+                      disabled={Boolean(soloPlate) || exporting}
+                      aria-pressed={trimPickerVisible}
+                      onClick={() => setPickingTrim((current) => !current)}
+                    >
+                      {pickingTrim ? "Cancel outline selection" : trim ? "Pick another outline" : "Fit trim to outline"}
+                    </button>
+                    {trim && (
+                      <button className="text-button" type="button" disabled={Boolean(soloPlate) || exporting}
+                        onClick={() => { setTrim(null); setPickingTrim(false) }}>
+                        Reset trim
+                      </button>
+                    )}
+                  </div>
+                  {trimPickerVisible && <p className="helper-copy">Click one highlighted outline on page 1.</p>}
+                  {trimPickerVisible && vectorGeometry?.truncated && (
+                    <p className="helper-copy">Some outlines could not be loaded on this page.</p>
+                  )}
+                  {(trim || addCropMarks) && !trimPickerVisible && <p className="helper-copy">Solid trim · Dashed 3 mm bleed</p>}
+                </div>
+              ) : measurableSeparationNames.length > 0 && (vectorStatus === "ready" || vectorStatus === "error") ? (
+                <p className="helper-copy">{vectorError ?? "Fit trim requires a closed vector outline on page 1."}</p>
+              ) : null}
               proofPreviewActive={proofPreviewActive}
               onToggleSeparation={toggleSeparation}
               onIsolateSeparation={isolateSeparation}
@@ -585,7 +653,7 @@ function App() {
                     type="button"
                     aria-label="Toggle vector measurement tool"
                     aria-pressed={measureVisible}
-                    disabled={!selectedMeasurementGroup || proofPreviewActive}
+                    disabled={!selectedMeasurementGroup || proofPreviewActive || trimPickerVisible}
                     title={
                       vectorStatus === "loading"
                         ? "Extracting named-separation vector paths…"
@@ -688,12 +756,13 @@ function App() {
               <div className="canvas-stage">
                 {renderedPage && (
                   <div
-                    className={`canvas-stack ${preflightStatus === "ready" && !proofPreviewActive && !measureActive ? "canvas-stack--inspectable" : ""}`}
+                    className={`canvas-stack ${preflightStatus === "ready" && ((!proofPreviewActive && !measureActive) || trimPickerVisible) ? "canvas-stack--inspectable" : ""}`}
                     onPointerDown={(event) => {
                       if (
                         preflightStatus !== "ready" ||
                         proofPreviewActive ||
                         measureActive ||
+                        trimPickerVisible ||
                         isSpacePressed ||
                         isPanning
                       ) return
@@ -718,6 +787,16 @@ function App() {
                         />
                       )}
                     </div>
+                    {!soloPlate && renderedPage.pdfToView && (
+                      <TrimOverlay
+                        width={renderedPage.cssWidth}
+                        height={renderedPage.cssHeight}
+                        transform={renderedPage.pdfToView}
+                        outlines={trimPickerVisible && !exporting ? selectedTrimGroup?.outlines ?? [] : []}
+                        boxes={renderedPage.proofBoxes}
+                        onPick={(outline) => { setTrim(outline.bounds); setPickingTrim(false) }}
+                      />
+                    )}
                     {measureVisible && selectedMeasurementGroup && (
                       <Suspense fallback={null}>
                         <MeasureOverlay

@@ -1,6 +1,7 @@
 import * as mupdf from "mupdf"
-import type { VectorGeometryReport, VectorNode, VectorPathGroup } from "./messages"
+import type { VectorGeometryReport, VectorNode, VectorOutline, VectorPathGroup } from "./messages"
 import { parseSeparationName } from "./preflight"
+import { collectTrimOutlines, transformPoint } from "./trim-outlines"
 
 const MAX_VECTOR_NODES = 50_000
 const MAX_VECTOR_PATHS = 20_000
@@ -12,11 +13,7 @@ type MutableGroup = {
   pathCount: number
   nodes: VectorNode[]
   nodeKeys: Set<string>
-}
-
-function transformPoint(x: number, y: number, matrix: mupdf.Matrix): mupdf.Point {
-  const [a, b, c, d, e, f] = matrix
-  return [a * x + c * y + e, b * x + d * y + f]
+  outlines: Map<string, VectorOutline>
 }
 
 function collectAnchorPoints(
@@ -74,12 +71,14 @@ export function extractVectorPaths(
   const groups = new Map<string, MutableGroup>(
     separationNames.map((name) => [
       name,
-      { name, pathCount: 0, nodes: [], nodeKeys: new Set<string>() },
+      { name, pathCount: 0, nodes: [], nodeKeys: new Set<string>(), outlines: new Map() },
     ]),
   )
   const cropBox = page.getBounds("CropBox")
+  const pageToPdf = page.isPDF() ? mupdf.Matrix.invert((page as mupdf.PDFPage).getTransform()) : null
   let totalNodes = 0
   let totalPaths = 0
+  let totalOutlineCommands = 0
   let truncated = false
 
   const recordPath = (
@@ -88,6 +87,7 @@ export function extractVectorPaths(
     colorSpace: mupdf.ColorSpace,
     color: number[],
     alpha: number,
+    filled: boolean,
   ) => {
     if (alpha <= 0 || truncated) return
     const parsed = parseSeparationName(colorSpace.getName())
@@ -98,7 +98,11 @@ export function extractVectorPaths(
     if (activeNames.length === 0) return
 
     const anchors = collectAnchorPoints(path, matrix, cropBox)
-    if (anchors.length === 0) return
+    const outlines = pageToPdf && totalOutlineCommands < MAX_VECTOR_NODES
+      ? collectTrimOutlines(path, mupdf.Matrix.concat(matrix, pageToPdf), filled, () =>
+        ++totalOutlineCommands <= MAX_VECTOR_NODES)
+      : []
+    if (anchors.length === 0 && outlines.length === 0) return
 
     for (const name of activeNames) {
       const group = groups.get(name)
@@ -110,6 +114,7 @@ export function extractVectorPaths(
 
       group.pathCount += 1
       totalPaths += 1
+      for (const outline of outlines) group.outlines.set(outline.path, outline)
       for (const point of anchors) {
         const key = nodeKey(point)
         if (group.nodeKeys.has(key)) continue
@@ -131,7 +136,7 @@ export function extractVectorPaths(
   const device = new mupdf.Device({
     fillPath: (path, _evenOdd, matrix, colorSpace, color, alpha) => {
       try {
-        recordPath(path, matrix, colorSpace, color, alpha)
+        recordPath(path, matrix, colorSpace, color, alpha, true)
       } finally {
         colorSpace.destroy()
         path.destroy()
@@ -139,7 +144,7 @@ export function extractVectorPaths(
     },
     strokePath: (path, stroke, matrix, colorSpace, color, alpha) => {
       try {
-        recordPath(path, matrix, colorSpace, color, alpha)
+        recordPath(path, matrix, colorSpace, color, alpha, false)
       } finally {
         colorSpace.destroy()
         stroke.destroy()
@@ -156,8 +161,12 @@ export function extractVectorPaths(
   }
 
   const serializedGroups = [...groups.values()]
-    .filter((group) => group.nodes.length > 0)
-    .map<VectorPathGroup>(({ name, pathCount, nodes }) => ({ name, pathCount, nodes }))
+    .filter((group) => group.nodes.length > 0 || group.outlines.size > 0)
+    .map<VectorPathGroup>(({ name, pathCount, nodes, outlines }) => ({
+      name, pathCount, nodes, outlines: [...outlines.values()],
+    }))
+
+  if (totalOutlineCommands >= MAX_VECTOR_NODES) truncated = true
 
   return {
     documentId,
