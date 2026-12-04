@@ -29,6 +29,7 @@ type RenderedPage = {
   rotation: PageRotation
   separationPreview: boolean
   removalKey: string | null
+  exportError: PageRenderedResponse["exportError"]
   pdfToView: PageRenderedResponse["pdfToView"]
   proofBoxes: PageRenderedResponse["proofBoxes"]
   pageSize: PageRenderedResponse["pageSize"]
@@ -88,6 +89,7 @@ export function usePdfWorker() {
   const newestRenderRequestRef = useRef(0)
   const newestLoadRequestRef = useRef(0)
   const newestPreflightRequestRef = useRef(0)
+  const newestCoverageRequestRef = useRef(0)
   const newestSampleRequestRef = useRef(0)
   const newestVectorRequestRef = useRef(0)
   const loadTokenRef = useRef(0)
@@ -153,6 +155,7 @@ export function usePdfWorker() {
                 rotation: response.rotation,
                 separationPreview: response.separationPreview,
                 removalKey: response.removalKey,
+                exportError: response.exportError,
                 pdfToView: response.pdfToView,
                 proofBoxes: response.proofBoxes,
                 pageSize: response.pageSize,
@@ -185,14 +188,11 @@ export function usePdfWorker() {
               preflight: response.preflight,
               preflightProgress: null,
               preflightError: null,
-              coverageStatus: "loading",
-              coverage: null,
-              coverageError: null,
             }
           })
           break
         case "INK_COVERAGE_COMPLETED":
-          if (response.requestId !== newestPreflightRequestRef.current) return
+          if (response.requestId !== newestCoverageRequestRef.current) return
           setState((current) => {
             if (current.document?.documentId !== response.coverage.documentId) return current
             return {
@@ -270,7 +270,7 @@ export function usePdfWorker() {
             return
           }
           if (response.scope === "coverage") {
-            if (response.requestId !== newestPreflightRequestRef.current) return
+            if (response.requestId !== newestCoverageRequestRef.current) return
             setState((current) => ({
               ...current,
               coverageStatus: "error",
@@ -293,7 +293,6 @@ export function usePdfWorker() {
             ...current,
             status: "error",
             error: response.message,
-            renderedPage: response.code === "REMOVAL_PREVIEW_FAILED" ? null : current.renderedPage,
           }))
           break
         case "DOCUMENT_CLOSED":
@@ -398,6 +397,20 @@ export function usePdfWorker() {
     })
   }, [nextRequestId, post, state.document])
 
+  const inspectCoverage = useCallback((pageIndex: number) => {
+    const document = state.document
+    if (!document) return
+    const requestId = nextRequestId()
+    newestCoverageRequestRef.current = requestId
+    setState((current) => ({ ...current, coverageStatus: "loading", coverage: null, coverageError: null }))
+    post({ type: "CALCULATE_INK_COVERAGE", requestId, documentId: document.documentId, pageIndex })
+  }, [nextRequestId, post, state.document])
+
+  const clearSample = useCallback(() => {
+    newestSampleRequestRef.current = nextRequestId()
+    setState((current) => ({ ...current, sampleStatus: "idle", sample: null, sampleError: null }))
+  }, [nextRequestId])
+
   const sampleColor = useCallback(
     (pageIndex: number, xPoints: number, yPoints: number) => {
       const document = state.document
@@ -493,7 +506,8 @@ export function usePdfWorker() {
     const requestId = nextRequestId()
     const singleName = plates[0]?.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60)
     const label = plates.length === 1 ? (singleName || "plate") : plates.length + "-plates"
-    const suffix = (pageEdits?.trim ? "-trimmed" : "") + (pageEdits?.cropMarks ? "-with-crop-marks" : "")
+    const suffix = (pageEdits?.trim ? "-trimmed" : "") + (pageEdits?.fixBleed ? "-bleed" : "")
+      + (pageEdits?.cropMarks ? "-with-crop-marks" : "")
       + (plates.length ? "-without-" + label : "")
     const fileName = document.fileName.replace(/\.pdf$/i, "") + suffix + ".pdf"
     exportJobRef.current = { key, requestId, documentId: document.documentId, fileName }
@@ -519,7 +533,9 @@ export function usePdfWorker() {
     loadFile,
     renderPage,
     inspectDocument,
+    inspectCoverage,
     sampleColor,
+    clearSample,
     extractVectorPaths,
     closeDocument,
     exportSeparations,

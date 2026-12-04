@@ -5,10 +5,15 @@ export type PdfMatrix = [number, number, number, number, number, number]
 export const POINTS_PER_MM = 72 / 25.4
 export const BLEED_POINTS = 3 * POINTS_PER_MM
 
-export type PageEdits = { trim: PdfBox | null; cropMarks: boolean }
+export type TrimSelection = { pageIndex: number; bounds: PdfBox }
+export type PageEdits = { trim: TrimSelection | null; cropMarks: boolean; fixBleed: boolean }
+
+export function changesPageBoxes(edits?: PageEdits) {
+  return Boolean(edits?.trim || edits?.cropMarks || edits?.fixBleed)
+}
 
 export function editedProofKey(plates: SeparationExportSelection[], pageEdits?: PageEdits) {
-  if (pageEdits?.trim || pageEdits?.cropMarks) return JSON.stringify([plates, pageEdits])
+  if (changesPageBoxes(pageEdits)) return JSON.stringify([plates, pageEdits])
   return plates.length ? JSON.stringify(plates) : null
 }
 
@@ -176,6 +181,13 @@ export type PreflightDocumentRequest = {
   documentId: string
 }
 
+export type InkCoverageRequest = {
+  type: "CALCULATE_INK_COVERAGE"
+  requestId: number
+  documentId: string
+  pageIndex: number
+}
+
 export type SampleColorRequest = {
   type: "SAMPLE_COLOR"
   requestId: number
@@ -213,6 +225,7 @@ export type WorkerRequest =
   | LoadDocumentRequest
   | RenderPageRequest
   | PreflightDocumentRequest
+  | InkCoverageRequest
   | SampleColorRequest
   | ExtractVectorPathsRequest
   | CloseDocumentRequest
@@ -242,6 +255,7 @@ export type PageRenderedResponse = {
   renderScale: number
   separationPreview: boolean
   removalKey: string | null
+  exportError: string | null
   pdfToView: PdfMatrix | null
   pageSize: PageSize
   proofBoxes: { trim: PdfBox; bleed: PdfBox } | null

@@ -1,24 +1,15 @@
 import * as mupdf from "mupdf"
 import { BLEED_POINTS, POINTS_PER_MM, type PageEdits, type PdfBox } from "./messages"
-import { nameAt, walkPdfObjects } from "./pdf-objects"
+import { recoverPageBleed } from "./bleed-recovery"
+import { copyDictionaryEntries, nameAt, walkPdfObjects } from "./pdf-objects"
 
 const PROCESS_INKS = ["Cyan", "Magenta", "Yellow", "Black"]
 const MARK_OFFSET_MM = 4
 const MARK_LENGTH_MM = 4
-const MARK_SHEET_MARGIN_MM = 1
 const MARK_WIDTH_POINTS = 0.25
 
 function outset([left, bottom, right, top]: PdfBox, amount: number): PdfBox {
   return [left - amount, bottom - amount, right + amount, top + amount]
-}
-
-function union(first: PdfBox, second: PdfBox): PdfBox {
-  return [
-    Math.min(first[0], second[0]),
-    Math.min(first[1], second[1]),
-    Math.max(first[2], second[2]),
-    Math.max(first[3], second[3]),
-  ]
 }
 
 function writeBox(document: mupdf.PDFDocument, page: mupdf.PDFObject, name: string, values: PdfBox) {
@@ -51,17 +42,8 @@ function addSpotMarkColorSpace(
   const resources = document.newDictionary()
   const spaces = document.newDictionary()
   try {
-    const copyEntries = (source: mupdf.PDFObject, target: mupdf.PDFObject, skip?: string) => {
-      source.forEach((value, key) => {
-        try {
-          if (typeof key === "string" && key !== skip) target.put(key, value)
-        } finally {
-          value.destroy()
-        }
-      })
-    }
-    copyEntries(originalResources, resources, "ColorSpace")
-    copyEntries(originalSpaces, spaces)
+    copyDictionaryEntries(originalResources, resources, ["ColorSpace"])
+    copyDictionaryEntries(originalSpaces, spaces)
     let resourceName = "ToolboxMarkInk"
     for (let suffix = 1; ; suffix += 1) {
       const entry = spaces.get(resourceName)
@@ -148,39 +130,90 @@ function appendMarks(
   }
 }
 
+function trimTemplate(document: mupdf.PDFDocument, selection: NonNullable<PageEdits["trim"]>): PdfBox {
+  const page = document.loadPage(selection.pageIndex)
+  try {
+    const crop = page.getBounds("CropBox")
+    const placed = mupdf.Rect.transform(selection.bounds, page.getTransform())
+    return [placed[0] - crop[0], placed[1] - crop[1], placed[2] - crop[0], placed[3] - crop[1]]
+  } finally {
+    page.destroy()
+  }
+}
+
+function removeInheritedCropBoxes(trailer: mupdf.PDFObject) {
+  const pages = trailer.get("Root", "Pages")
+  const stack = [pages]
+  const seen = new Set<number>()
+  try {
+    while (stack.length) {
+      const node = stack.pop()!
+      try {
+        if (node.isIndirect()) {
+          const id = node.asIndirect()
+          if (seen.has(id)) continue
+          seen.add(id)
+        }
+        if (nameAt(node, "Type") !== "Pages") continue
+        node.delete("CropBox")
+        const kids = node.get("Kids")
+        try {
+          kids.forEach((child) => stack.push(child))
+        } finally {
+          kids.destroy()
+        }
+      } finally {
+        node.destroy()
+      }
+    }
+  } finally {
+    for (const node of stack) node.destroy()
+  }
+}
+
 export function applyPageEdits(
   document: mupdf.PDFDocument,
   trailer: mupdf.PDFObject,
   edits: PageEdits,
-  inks: string[],
+  inksForPage: (pageIndex: number) => string[],
 ) {
-  const page = document.loadPage(0)
-  const object = page.getObject()
-  try {
-    const transform = page.getTransform()
-    const unitsPerPoint = 1 / Math.hypot(transform[0], transform[1])
-    const toPdf = mupdf.Matrix.invert(transform)
-    const existing = (name: "CropBox" | "MediaBox" | "TrimBox") =>
-      mupdf.Rect.transform(page.getBounds(name), toPdf)
-    const mediaBox = existing("MediaBox")
-    const cropBox = existing("CropBox")
-    const trim = edits.trim ?? existing("TrimBox")
-    if (!trim.every(Number.isFinite) || trim[0] >= trim[2] || trim[1] >= trim[3] ||
-      !Number.isFinite(unitsPerPoint) || unitsPerPoint <= 0) {
-      throw new Error("The trim has invalid dimensions.")
-    }
-    const bleed = outset(trim, BLEED_POINTS * unitsPerPoint)
-    const sheet = edits.cropMarks
-      ? outset(trim, (MARK_OFFSET_MM + MARK_LENGTH_MM + MARK_SHEET_MARGIN_MM) * POINTS_PER_MM * unitsPerPoint)
-      : bleed
+  const template = edits.trim && trimTemplate(document, edits.trim)
+  const pages = document.countPages()
+  for (let index = 0; index < pages; index += 1) {
+    const page = document.loadPage(index)
+    const object = page.getObject()
+    try {
+      const transform = page.getTransform()
+      const unitsPerPoint = 1 / Math.hypot(transform[0], transform[1])
+      const toPdf = mupdf.Matrix.invert(transform)
+      const originalCrop = page.getBounds("CropBox")
+      const originalTrim = page.getBounds("TrimBox")
+      const [x, y] = originalCrop
+      const trim = mupdf.Rect.transform(template
+        ? [template[0] + x, template[1] + y, template[2] + x, template[3] + y]
+        : originalTrim, toPdf)
+      if (!trim.every(Number.isFinite) || trim[0] >= trim[2] || trim[1] >= trim[3] ||
+        !Number.isFinite(unitsPerPoint) || unitsPerPoint <= 0) {
+        throw new Error(`Page ${index + 1} has invalid trim dimensions.`)
+      }
+      const bleed = outset(trim, BLEED_POINTS * unitsPerPoint)
+      const sheet = edits.cropMarks
+        ? outset(trim, (MARK_OFFSET_MM + MARK_LENGTH_MM) * POINTS_PER_MM * unitsPerPoint)
+        : bleed
 
-    writeBox(document, object, "MediaBox", union(mediaBox, sheet))
-    writeBox(document, object, "CropBox", union(cropBox, sheet))
-    writeBox(document, object, "TrimBox", trim)
-    writeBox(document, object, "BleedBox", bleed)
-    if (edits.cropMarks) appendMarks(document, object, trailer, trim, unitsPerPoint, inks)
-  } finally {
-    object.destroy()
-    page.destroy()
+      if (edits.fixBleed) {
+        const original = [originalCrop, originalTrim, page.getBounds("MediaBox")]
+          .map((box) => mupdf.Rect.transform(box, toPdf))
+        recoverPageBleed(document, object, original, bleed, unitsPerPoint)
+      }
+      writeBox(document, object, "MediaBox", sheet)
+      writeBox(document, object, "TrimBox", trim)
+      for (const name of ["CropBox", "BleedBox", "ArtBox"]) object.delete(name)
+      if (edits.cropMarks) appendMarks(document, object, trailer, trim, unitsPerPoint, inksForPage(index))
+    } finally {
+      object.destroy()
+      page.destroy()
+    }
   }
+  removeInheritedCropBoxes(trailer)
 }

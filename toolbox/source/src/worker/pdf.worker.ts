@@ -3,6 +3,8 @@
 import * as mupdf from "mupdf"
 import {
   MAX_FILE_BYTES,
+  BLEED_POINTS,
+  changesPageBoxes,
   editedProofKey,
   type ColorSample,
   type DocumentPreflight,
@@ -43,10 +45,12 @@ let activePreflight: DocumentPreflight | null = null
 let newestRenderId = 0
 let removalPreview: {
   key: string
-  document: mupdf.PDFDocument
+  document: mupdf.PDFDocument | null
   processProof: ArrayBuffer | null
+  exportError: string | null
 } | null = null
 let separationPreviewCache: SeparationPreviewCache | null = null
+let separationPreviewDocument: mupdf.Document | null = null
 let sampleCache:
   | {
       documentId: string
@@ -71,7 +75,7 @@ function errorResponse(
 }
 
 function clearRemovalPreview() {
-  removalPreview?.document.destroy()
+  removalPreview?.document?.destroy()
   removalPreview = null
 }
 
@@ -81,6 +85,7 @@ function closeActiveDocument() {
   sampleCache = null
   destroySeparationPreviewCache(separationPreviewCache)
   separationPreviewCache = null
+  separationPreviewDocument = null
   activePreflight = null
   activeDocument?.destroy()
   activeDocument = null
@@ -99,12 +104,19 @@ function boxSize([x0, y0, x1, y1]: mupdf.Rect) {
   }
 }
 
-function cropMarkInks() {
+function pageEditGuides(page: mupdf.Page, pageToPdf: mupdf.Matrix) {
+  const trim = mupdf.Rect.transform(page.getBounds("TrimBox"), pageToPdf)
+  const amount = BLEED_POINTS * Math.hypot(pageToPdf[0], pageToPdf[1])
+  const bleed: mupdf.Rect = [trim[0] - amount, trim[1] - amount, trim[2] + amount, trim[3] + amount]
+  return { trim, bleed }
+}
+
+function cropMarkInks(pageIndex: number) {
   const spots = activePreflight?.spotColors.filter(({ role, status, pages }) =>
-    role === "ink" && status === "used" && pages.includes(1)) ?? []
+    role === "ink" && status === "used" && pages.includes(pageIndex + 1)) ?? []
   const process = ["Black", "Cyan", "Magenta", "Yellow"]
   const artworkProcess = activePreflight?.colorSpaces.some(({ type, pages }) =>
-    (type === "CMYK" || type === "Gray") && pages.includes(1))
+    (type === "CMYK" || type === "Gray") && pages.includes(pageIndex + 1))
     ? process
     : []
   return [...new Set([...artworkProcess, ...spots.map(({ name }) => name), ...process])]
@@ -317,15 +329,25 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
         const input = await source.arrayBuffer()
         if (!isCurrent()) return
         clearRemovalPreview()
-        const editedPdf = exportWithoutSeparations(input, selected, request.pageEdits, cropMarkInks())
-        const document = new mupdf.PDFDocument(editedPdf)
-        removalPreview = { key: removalKey, document, processProof: null }
-        const processOnly = activePreflight && !activePreflight.spotColors.some((ink) => ink.status === "used")
-        if (processOnly && selected.some(({ kind }) => kind === "process") && hasNonzeroOverprint(document)) {
-          removalPreview.processProof = editedPdf
+        const removesProcess = selected.some(({ kind }) => kind === "process")
+        try {
+          const editedPdf = exportWithoutSeparations(input, selected, request.pageEdits, cropMarkInks)
+          const document = new mupdf.PDFDocument(editedPdf)
+          removalPreview = { key: removalKey, document, processProof: null, exportError: null }
+          const processOnly = activePreflight && !activePreflight.spotColors.some((ink) => ink.status === "used")
+          if (processOnly && removesProcess && hasNonzeroOverprint(document)) removalPreview.processProof = editedPdf
+        } catch (error) {
+          if (!removesProcess || !activePreflight) throw error
+          clearRemovalPreview()
+          const pageRemovals = selected.filter(({ kind }) => kind === "crop-marks")
+          const document = pageRemovals.length || changesPageBoxes(request.pageEdits)
+            ? new mupdf.PDFDocument(exportWithoutSeparations(input, pageRemovals, request.pageEdits, cropMarkInks))
+            : null
+          const exportError = error instanceof Error ? error.message : "The selected inks could not be removed from the PDF."
+          removalPreview = { key: removalKey, document, processProof: null, exportError }
         }
       }
-      previewDocument = removalPreview.document
+      previewDocument = removalPreview.document ?? activeDocument
     } else {
       clearRemovalPreview()
     }
@@ -370,19 +392,22 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
       mupdf.Matrix.scale(renderScale, renderScale),
       mupdf.Matrix.rotate(rotation),
     )
-    const filteredProof = !removalKey && (request.hiddenSeparations.length > 0 || request.overprintSimulation)
+    const exportError = removalKey ? removalPreview?.exportError ?? null : null
+    const filteredProof = Boolean(exportError) || (!removalKey && (request.hiddenSeparations.length > 0 || request.overprintSimulation))
     if (filteredProof) {
       if (!activePreflight) {
         throw new Error("Separation controls are not ready until preflight completes.")
       }
       const cacheMatches =
         separationPreviewCache?.documentId === activeDocumentId &&
+        separationPreviewDocument === previewDocument &&
         separationPreviewCache.pageIndex === request.pageIndex &&
         separationPreviewCache.rotation === rotation &&
         Math.abs(separationPreviewCache.renderScale - renderScale) < 0.000001
 
       if (!cacheMatches) {
         destroySeparationPreviewCache(separationPreviewCache)
+        separationPreviewCache = null
         separationPreviewCache = createSeparationPreviewCache(
           activeDocumentId,
           page,
@@ -391,12 +416,13 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
           rotation,
           activePreflight,
         )
+        separationPreviewDocument = previewDocument
       }
       pixmap = composeSeparationPreview(
         separationPreviewCache!,
         activePreflight,
-        request.hiddenSeparations,
-        request.overprintSimulation,
+        exportError ? selected.filter(({ kind }) => kind !== "crop-marks").map(({ name }) => name) : request.hiddenSeparations,
+        Boolean(exportError) || request.overprintSimulation,
       )
     } else if (removalKey && removalPreview?.processProof) {
       pixmap = renderProcessOverprint(
@@ -425,10 +451,13 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
       [viewScale, 0, 0, viewScale, -viewBounds[0] * viewScale, -viewBounds[1] * viewScale],
     )
     const pageToPdf = pdfTransform && mupdf.Matrix.invert(pdfTransform)
-    const proofBoxes = pageToPdf && (request.pageEdits?.trim || request.pageEdits?.cropMarks) ? {
-      trim: mupdf.Rect.transform(page.getBounds("TrimBox"), pageToPdf),
-      bleed: mupdf.Rect.transform(page.getBounds("BleedBox"), pageToPdf),
-    } : null
+    const proofBoxes = pageToPdf && changesPageBoxes(request.pageEdits)
+      ? pageEditGuides(page, pageToPdf)
+      : null
+    if (proofBoxes) pageSize.bleed = {
+      topMillimetres: 3, rightMillimetres: 3, bottomMillimetres: 3, leftMillimetres: 3,
+      source: "MediaBox", declared: false,
+    }
     const response: PageRenderedResponse = {
       type: "PAGE_RENDERED",
       requestId: request.requestId,
@@ -443,6 +472,7 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
       renderScale,
       separationPreview: Boolean(removalKey) || filteredProof,
       removalKey,
+      exportError,
       pdfToView,
       proofBoxes,
       pageSize,
@@ -500,19 +530,6 @@ function preflightDocument(request: Extract<WorkerRequest, { type: "PREFLIGHT_DO
     })
     activePreflight = preflight
     post({ type: "PREFLIGHT_COMPLETED", requestId: request.requestId, preflight })
-    try {
-      const coverage = calculateInkCoverage(activeDocumentId, activeDocument, preflight)
-      post({ type: "INK_COVERAGE_COMPLETED", requestId: request.requestId, coverage })
-    } catch (error) {
-      post(
-        errorResponse(
-          error instanceof Error ? error.message : "MuPDF could not calculate ink coverage.",
-          "coverage",
-          "COVERAGE_FAILED",
-          request.requestId,
-        ),
-      )
-    }
   } catch (error) {
     post(
       errorResponse(
@@ -522,6 +539,17 @@ function preflightDocument(request: Extract<WorkerRequest, { type: "PREFLIGHT_DO
         request.requestId,
       ),
     )
+  }
+}
+
+function inspectCoverage(request: Extract<WorkerRequest, { type: "CALCULATE_INK_COVERAGE" }>) {
+  if (!activeDocument || !activePreflight || activeDocumentId !== request.documentId) return
+  try {
+    const coverage = calculateInkCoverage(request.documentId, activeDocument, activePreflight, request.pageIndex)
+    post({ type: "INK_COVERAGE_COMPLETED", requestId: request.requestId, coverage })
+  } catch (error) {
+    post(errorResponse(error instanceof Error ? error.message : "MuPDF could not calculate ink coverage.",
+      "coverage", "COVERAGE_FAILED", request.requestId))
   }
 }
 
@@ -682,7 +710,7 @@ async function exportSeparation(request: Extract<WorkerRequest, { type: "EXPORT_
   try {
     const input = await source.arrayBuffer()
     if (activeDocumentId !== request.documentId) return
-    const bytes = exportWithoutSeparations(input, request.plates, request.pageEdits, cropMarkInks())
+    const bytes = exportWithoutSeparations(input, request.plates, request.pageEdits, cropMarkInks)
     post({
       type: "SEPARATION_EXPORTED",
       requestId: request.requestId,
@@ -713,6 +741,9 @@ self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
       break
     case "PREFLIGHT_DOCUMENT":
       preflightDocument(request)
+      break
+    case "CALCULATE_INK_COVERAGE":
+      inspectCoverage(request)
       break
     case "SAMPLE_COLOR":
       sampleColor(request)

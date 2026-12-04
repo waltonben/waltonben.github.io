@@ -20,8 +20,8 @@ import {
   type PageEdits,
   type PageRotation,
   type PageSize,
-  type PdfBox,
   type SeparationExportSelection,
+  type TrimSelection,
 } from "./worker/messages"
 
 const numberFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
@@ -94,7 +94,9 @@ function App() {
     loadFile,
     renderPage,
     inspectDocument,
+    inspectCoverage,
     sampleColor,
+    clearSample,
     extractVectorPaths,
     closeDocument,
     exportSeparations,
@@ -110,6 +112,8 @@ function App() {
     scrollTop: number
   } | null>(null)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
+  const [pageIndex, setPageIndex] = useState(0)
+  const [pageNumberInput, setPageNumberInput] = useState("1")
   const [zoom, setZoom] = useState(1)
   const [rotation, setRotation] = useState<PageRotation>(0)
   const [isSpacePressed, setIsSpacePressed] = useState(false)
@@ -117,8 +121,9 @@ function App() {
   const [sampleMarker, setSampleMarker] = useState<{ x: number; y: number } | null>(null)
   const [soloPlate, setSoloPlate] = useState<string | null>(null)
   const [removalPlates, setRemovalPlates] = useState<SeparationExportSelection[]>([])
-  const [trim, setTrim] = useState<PdfBox | null>(null)
+  const [trim, setTrim] = useState<TrimSelection | null>(null)
   const [addCropMarks, setAddCropMarks] = useState(false)
+  const [fixBleed, setFixBleed] = useState(false)
   const [pickingTrim, setPickingTrim] = useState(false)
   const [selectedTrimInk, setSelectedTrimInk] = useState("")
   const [measureActive, setMeasureActive] = useState(false)
@@ -140,16 +145,18 @@ function App() {
       ...preflight.spotColors.filter(({ status }) => status === "used").map(({ name }) => name),
     ].filter((name) => name !== soloPlate)
   }, [preflight, soloPlate])
-  const pageEdits = useMemo<PageEdits>(() => ({ trim, cropMarks: addCropMarks }), [trim, addCropMarks])
+  const pageEdits = useMemo<PageEdits>(() => ({ trim, cropMarks: addCropMarks, fixBleed }), [trim, addCropMarks, fixBleed])
   const proofKey = editedProofKey(removalPlates, pageEdits)
-  const canExport = !soloPlate && Boolean(proofKey) && status === "ready"
-    && renderedPage?.removalKey === proofKey
+  const activePage = renderedPage?.pageIndex === pageIndex ? renderedPage : null
+  const proofError = activePage?.removalKey === proofKey ? activePage.exportError : null
+  const trimPickerVisible = pickingTrim && !soloPlate
+  const canExport = !soloPlate && !trimPickerVisible && Boolean(proofKey) && status === "ready"
+    && activePage?.removalKey === proofKey && !proofError
   const currentExport = separationExport.status !== "idle" && separationExport.key === proofKey
     ? separationExport
     : null
   const exporting = separationExport.status === "working"
   const downloadUrl = currentExport?.status === "ready" ? currentExport.url : null
-  const trimPickerVisible = pickingTrim && !soloPlate
   const proofPreviewActive = Boolean(proofKey || soloPlate)
   const measureVisible = measureActive && !proofPreviewActive && !trimPickerVisible
   const measurableSeparationNames = useMemo(
@@ -163,7 +170,7 @@ function App() {
         .map((spot) => spot.name) ?? [],
     [preflight],
   )
-  const measurementGroups = useMemo(() => vectorGeometry?.groups ?? [], [vectorGeometry])
+  const measurementGroups = useMemo(() => vectorGeometry?.pageIndex === pageIndex ? vectorGeometry.groups : [], [vectorGeometry, pageIndex])
   const selectedMeasurementGroup =
     measurementGroups.find((group) => group.name === selectedMeasureInk) ?? null
   const trimGroups = measurementGroups.filter((group) => group.outlines.length > 0)
@@ -171,13 +178,12 @@ function App() {
     ?? trimGroups.find(({ name }) => preflight?.spotColors.some((spot) => spot.name === name && spot.role === "technical"))
     ?? trimGroups[0]
   const selectedTrimGroup = trimGroups.find(({ name }) => name === selectedTrimInk) ?? preferredTrimGroup
-  const currentPageSize = !soloPlate && renderedPage?.removalKey === proofKey
-    ? renderedPage.pageSize
-    : document?.firstPage
-  const renderedCssWidth = renderedPage?.cssWidth
-  const renderedCssHeight = renderedPage?.cssHeight
-  const renderedZoom = renderedPage?.zoom
-  const renderedRotation = renderedPage?.rotation
+  const currentPageSize = activePage?.pageSize ?? (pageIndex === 0 ? document?.firstPage : undefined)
+  const renderedCssWidth = activePage?.cssWidth
+  const renderedCssHeight = activePage?.cssHeight
+  const renderedZoom = activePage?.zoom
+  const renderedRotation = activePage?.rotation
+  const pageOptionsVisible = preflightStatus === "ready" && !soloPlate && !trimPickerVisible
 
   useEffect(() => {
     const element = canvasViewportRef.current
@@ -201,7 +207,7 @@ function App() {
   useEffect(() => {
     if (!document || viewportSize.width === 0 || viewportSize.height === 0) return
     renderPage(
-      0,
+      pageIndex,
       viewportSize.width,
       viewportSize.height,
       zoom,
@@ -209,12 +215,14 @@ function App() {
       window.devicePixelRatio || 1,
       preflightStatus === "ready" ? soloHiddenSeparations : [],
       preflightStatus === "ready" && Boolean(soloPlate),
-      preflightStatus === "ready" && !soloPlate ? removalPlates : [],
-      preflightStatus === "ready" && !soloPlate ? pageEdits : undefined,
+      pageOptionsVisible ? removalPlates : [],
+      pageOptionsVisible ? pageEdits : undefined,
     )
   }, [
     document,
     pageEdits,
+    pageIndex,
+    pageOptionsVisible,
     removalPlates,
     soloHiddenSeparations,
     soloPlate,
@@ -229,10 +237,13 @@ function App() {
     if (!document) return
     inspectDocument()
     setSampleMarker(null)
+    setPageIndex(0)
+    setPageNumberInput("1")
     setSoloPlate(null)
     setRemovalPlates([])
     setTrim(null)
     setAddCropMarks(false)
+    setFixBleed(false)
     setPickingTrim(false)
     setSelectedTrimInk("")
     setMeasureActive(false)
@@ -244,15 +255,13 @@ function App() {
   }, [document, inspectDocument])
 
   useEffect(() => {
-    if (
-      preflightStatus !== "ready" ||
-      vectorStatus !== "idle" ||
-      measurableSeparationNames.length === 0
-    ) {
-      return
+    if (preflightStatus !== "ready" || !preflight) return
+    const outsideScan = pageIndex >= preflight.scannedPages
+    if (outsideScan || measurableSeparationNames.length > 0) {
+      extractVectorPaths(pageIndex, outsideScan ? [] : measurableSeparationNames)
     }
-    extractVectorPaths(0, measurableSeparationNames)
-  }, [extractVectorPaths, measurableSeparationNames, preflightStatus, vectorStatus])
+    inspectCoverage(pageIndex)
+  }, [extractVectorPaths, inspectCoverage, measurableSeparationNames, pageIndex, preflight, preflightStatus])
 
   useEffect(() => {
     if (vectorStatus !== "ready") return
@@ -334,6 +343,18 @@ function App() {
   const updateZoom = useCallback((nextZoom: number) => {
     setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom)))
   }, [])
+
+  const goToPage = (nextPage: number) => {
+    if (!document || !Number.isInteger(nextPage) || nextPage < 0 || nextPage >= document.pageCount) return
+    setPageNumberInput(String(nextPage + 1))
+    if (nextPage === pageIndex) return
+    setPageIndex(nextPage)
+    setPickingTrim(false)
+    setSampleMarker(null)
+    clearSample()
+    setMeasurement(null)
+    setMeasurementResetToken((current) => current + 1)
+  }
 
   const rotatePage = useCallback((degrees: -90 | 90) => {
     setRotation((current) => ((current + degrees + 360) % 360) as PageRotation)
@@ -463,7 +484,7 @@ function App() {
               className="topbar__export"
               type="button"
               disabled={!canExport || exporting}
-              title={soloPlate ? "Exit Solo to export the edited proof" : "Export the edited PDF"}
+              title={proofError ? "This selection is available for preview only" : soloPlate ? "Exit Solo to export the edited proof" : "Export the edited PDF"}
               onClick={() => exportSeparations(removalPlates, pageEdits)}
             >
               {exporting ? "Exporting…" : "Export PDF"}
@@ -507,24 +528,41 @@ function App() {
                 <div>
                   <dt>Media</dt>
                   <dd>
-                    {numberFormatter.format((currentPageSize ?? document.firstPage).mediaWidthMillimetres)} ×{" "}
-                    {numberFormatter.format((currentPageSize ?? document.firstPage).mediaHeightMillimetres)} mm
+                    {currentPageSize ? `${numberFormatter.format(currentPageSize.mediaWidthMillimetres)} × ${numberFormatter.format(currentPageSize.mediaHeightMillimetres)} mm` : "—"}
                   </dd>
                 </div>
                 <div>
                   <dt>Trim</dt>
                   <dd>
-                    {numberFormatter.format((currentPageSize ?? document.firstPage).trimWidthMillimetres)} ×{" "}
-                    {numberFormatter.format((currentPageSize ?? document.firstPage).trimHeightMillimetres)} mm
+                    {currentPageSize ? `${numberFormatter.format(currentPageSize.trimWidthMillimetres)} × ${numberFormatter.format(currentPageSize.trimHeightMillimetres)} mm` : "—"}
                   </dd>
                 </div>
                 <div>
                   <dt>Bleed</dt>
-                  <dd title={currentPageSize?.bleed?.declared ? "Declared PDF BleedBox" : "Calculated from MediaBox and TrimBox"}>
-                    {formatBleed((currentPageSize ?? document.firstPage).bleed)}
+                  <dd title={activePage?.proofBoxes ? "Bleed area around the trim" : currentPageSize?.bleed?.declared ? "Declared PDF BleedBox" : "Calculated from MediaBox and TrimBox"}>
+                    {currentPageSize ? formatBleed(currentPageSize.bleed) : "—"}
                   </dd>
                 </div>
               </dl>
+              <label className="printer-mark">
+                <input
+                  type="checkbox"
+                  checked={fixBleed}
+                  disabled={preflightStatus !== "ready" || Boolean(soloPlate) || exporting}
+                  onChange={(event) => { setPickingTrim(false); setFixBleed(event.currentTarget.checked) }}
+                />
+                Fix bleed
+              </label>
+              {fixBleed && <p className="helper-copy printer-mark__note">Reveal existing artwork up to 3 mm beyond the trim.</p>}
+              {trim && (
+                <div className="trim-controls__actions">
+                  {document.pageCount > 1 && <span className="helper-copy">Trim from page {trim.pageIndex + 1} applied to all pages.</span>}
+                  <button className="text-button" type="button" disabled={Boolean(soloPlate) || exporting}
+                    onClick={() => { setTrim(null); setPickingTrim(false) }}>
+                    Reset trim
+                  </button>
+                </div>
+              )}
             </div>
 
             <PreflightPanel
@@ -534,14 +572,14 @@ function App() {
               preflight={preflight}
               error={preflightError}
               coverageStatus={coverageStatus}
-              coverage={coverage}
+              coverage={coverage?.pageIndex === pageIndex ? coverage : null}
               coverageError={coverageError}
               processPlates={processPlates}
               removalPlates={removalPlates}
               soloPlate={soloPlate}
               exporting={exporting}
               addCropMarks={addCropMarks}
-              onAddCropMarks={setAddCropMarks}
+              onAddCropMarks={(enabled) => { setPickingTrim(false); setAddCropMarks(enabled) }}
               trimControls={selectedTrimGroup ? (
                 <div className="trim-controls">
                   <label className="measurement-target">
@@ -564,23 +602,17 @@ function App() {
                     >
                       {pickingTrim ? "Cancel outline selection" : trim ? "Pick another outline" : "Fit trim to outline"}
                     </button>
-                    {trim && (
-                      <button className="text-button" type="button" disabled={Boolean(soloPlate) || exporting}
-                        onClick={() => { setTrim(null); setPickingTrim(false) }}>
-                        Reset trim
-                      </button>
-                    )}
                   </div>
-                  {trimPickerVisible && <p className="helper-copy">Click one highlighted outline on page 1.</p>}
+                  {trimPickerVisible && <p className="helper-copy">Click one highlighted outline to fit the trim on all pages.</p>}
                   {trimPickerVisible && vectorGeometry?.truncated && (
                     <p className="helper-copy">Some outlines could not be loaded on this page.</p>
                   )}
-                  {(trim || addCropMarks) && !trimPickerVisible && <p className="helper-copy">Solid trim · Dashed 3 mm bleed</p>}
+                  {(trim || addCropMarks || fixBleed) && !trimPickerVisible && <p className="helper-copy">Solid trim · Dashed 3 mm bleed</p>}
                 </div>
               ) : measurableSeparationNames.length > 0 && (vectorStatus === "ready" || vectorStatus === "error") ? (
-                <p className="helper-copy">{vectorError ?? "Fit trim requires a closed vector outline on page 1."}</p>
+                <p className="helper-copy">{vectorError ?? "Fit trim requires a closed or connected vector outline on this page."}</p>
               ) : null}
-              proofPreviewActive={proofPreviewActive}
+              proofPreviewActive={proofPreviewActive || trimPickerVisible}
               onToggleSeparation={toggleSeparation}
               onIsolateSeparation={isolateSeparation}
               onExitSolo={() => setSoloPlate(null)}
@@ -600,7 +632,23 @@ function App() {
           <div className="workspace">
             <div className="workspace__toolbar">
               <div className="page-controls">
-                <span>Page 1 of {document.pageCount}</span>
+                {document.pageCount === 1 ? <span>Page 1 of 1</span> : (
+                  <form className="page-navigation" aria-label="PDF page navigation" onSubmit={(event) => {
+                    event.preventDefault()
+                    goToPage(Number(pageNumberInput) - 1)
+                  }}>
+                    <button type="button" aria-label="Previous page" title="Previous page"
+                      disabled={pageIndex === 0} onClick={() => goToPage(pageIndex - 1)}>‹</button>
+                    <span>Page</span>
+                    <input type="number" inputMode="numeric" min={1} max={document.pageCount} required
+                      aria-label="Page number" value={pageNumberInput}
+                      onChange={(event) => setPageNumberInput(event.currentTarget.value)}
+                      onBlur={() => setPageNumberInput(String(pageIndex + 1))} />
+                    <span>of {document.pageCount}</span>
+                    <button type="button" aria-label="Next page" title="Next page"
+                      disabled={pageIndex >= document.pageCount - 1} onClick={() => goToPage(pageIndex + 1)}>›</button>
+                  </form>
+                )}
                 <div className="zoom-controls" role="group" aria-label="PDF zoom controls">
                   <button
                     type="button"
@@ -669,9 +717,9 @@ function App() {
                 </div>
               </div>
               <div className="workspace__status-group">
-                {proofPreviewActive && (
+                {(proofPreviewActive || trimPickerVisible) && (
                   <span className="separation-preview-badge">
-                    {soloPlate ? "Solo preview" : "Export preview"}
+                    {soloPlate ? "Solo preview" : trimPickerVisible ? "Select trim outline" : proofError ? "Separation preview" : "Export preview"}
                   </span>
                 )}
                 <span className={`render-status render-status--${status}`}>{statusText}</span>
@@ -754,7 +802,7 @@ function App() {
               onPointerCancel={stopPanning}
             >
               <div className="canvas-stage">
-                {renderedPage && (
+                {activePage && (
                   <div
                     className={`canvas-stack ${preflightStatus === "ready" && ((!proofPreviewActive && !measureActive) || trimPickerVisible) ? "canvas-stack--inspectable" : ""}`}
                     onPointerDown={(event) => {
@@ -763,6 +811,7 @@ function App() {
                         proofPreviewActive ||
                         measureActive ||
                         trimPickerVisible ||
+                        status !== "ready" ||
                         isSpacePressed ||
                         isPanning
                       ) return
@@ -770,15 +819,15 @@ function App() {
                       const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width))
                       const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height))
                       setSampleMarker({ x, y })
-                      const pagePoint = mapRotatedPointToPage(x, y, rotation)
+                      const pagePoint = mapRotatedPointToPage(x, y, activePage.rotation)
                       sampleColor(
-                        renderedPage.pageIndex,
-                        pagePoint.x * document.firstPage.widthPoints,
-                        pagePoint.y * document.firstPage.heightPoints,
+                        pageIndex,
+                        pagePoint.x * activePage.pageSize.widthPoints,
+                        pagePoint.y * activePage.pageSize.heightPoints,
                       )
                     }}
                   >
-                    <PdfCanvas {...renderedPage} />
+                    <PdfCanvas {...activePage} />
                     <div className="interaction-layer" aria-hidden="true">
                       {sampleMarker && (
                         <span
@@ -787,24 +836,24 @@ function App() {
                         />
                       )}
                     </div>
-                    {!soloPlate && renderedPage.pdfToView && (
+                    {!soloPlate && activePage.pdfToView && (
                       <TrimOverlay
-                        width={renderedPage.cssWidth}
-                        height={renderedPage.cssHeight}
-                        transform={renderedPage.pdfToView}
-                        outlines={trimPickerVisible && !exporting ? selectedTrimGroup?.outlines ?? [] : []}
-                        boxes={renderedPage.proofBoxes}
-                        onPick={(outline) => { setTrim(outline.bounds); setPickingTrim(false) }}
+                        width={activePage.cssWidth}
+                        height={activePage.cssHeight}
+                        transform={activePage.pdfToView}
+                        outlines={trimPickerVisible && !exporting && !activePage.removalKey ? selectedTrimGroup?.outlines ?? [] : []}
+                        boxes={activePage.proofBoxes}
+                        onPick={(outline) => { setTrim({ pageIndex, bounds: outline.bounds }); setPickingTrim(false) }}
                       />
                     )}
                     {measureVisible && selectedMeasurementGroup && (
                       <Suspense fallback={null}>
                         <MeasureOverlay
-                          width={renderedPage.cssWidth}
-                          height={renderedPage.cssHeight}
-                          pageWidthPoints={document.firstPage.widthPoints}
-                          pageHeightPoints={document.firstPage.heightPoints}
-                          rotation={renderedPage.rotation}
+                          width={activePage.cssWidth}
+                          height={activePage.cssHeight}
+                          pageWidthPoints={activePage.pageSize.widthPoints}
+                          pageHeightPoints={activePage.pageSize.heightPoints}
+                          rotation={activePage.rotation}
                           group={selectedMeasurementGroup}
                           resetToken={measurementResetToken}
                           onChange={setMeasurement}
@@ -821,6 +870,9 @@ function App() {
                 </div>
               )}
               {error && <div className="error-banner" role="alert">{error}</div>}
+              {!soloPlate && !trimPickerVisible && proofError && (
+                <div className="proof-notice" role="status">Preview only. {proofError}</div>
+              )}
               {currentExport?.status === "error" && (
                 <div className="error-banner" role="alert">{currentExport.message}</div>
               )}

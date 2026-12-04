@@ -399,6 +399,7 @@ button {
 }
 
 .page-controls,
+.page-navigation,
 .zoom-controls {
   display: flex;
   align-items: center;
@@ -406,13 +407,22 @@ button {
 
 .page-controls {
   gap: 14px;
+  flex-wrap: wrap;
+}
+
+.page-navigation {
+  gap: 5px;
+  margin: 0;
+  white-space: nowrap;
 }
 
 .zoom-controls {
   gap: 3px;
 }
 
-.zoom-controls button {
+.zoom-controls button,
+.page-navigation button,
+.page-navigation input {
   display: grid;
   min-width: 27px;
   height: 27px;
@@ -427,17 +437,36 @@ button {
   font-weight: 600;
 }
 
-.zoom-controls button:hover:not(:disabled) {
+.page-navigation input {
+  display: block;
+  width: 4.5ch;
+  padding: 0 3px;
+  appearance: textfield;
+  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-navigation input::-webkit-inner-spin-button,
+.page-navigation input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.zoom-controls button:hover:not(:disabled),
+.page-navigation button:hover:not(:disabled) {
   border-color: #91a7ae;
   background: #f2f5f6;
 }
 
-.zoom-controls button:focus-visible {
+.zoom-controls button:focus-visible,
+.page-navigation :is(button, input):focus-visible {
   outline: 2px solid #4c6b76;
   outline-offset: 1px;
 }
 
-.zoom-controls button:disabled {
+.zoom-controls button:disabled,
+.page-navigation button:disabled {
   cursor: default;
   opacity: 0.38;
 }
@@ -477,6 +506,20 @@ button {
   display: flex;
   gap: 12px;
   align-items: center;
+}
+
+.proof-notice {
+  position: absolute;
+  inset: auto 16px 16px;
+  max-width: 560px;
+  margin-inline: auto;
+  padding: 9px 12px;
+  border: 1px solid #d6c9a5;
+  border-radius: 7px;
+  color: #6d5720;
+  background: #fff8df;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .separation-preview-badge {
@@ -1303,7 +1346,9 @@ button {
   }
 
   .workspace__toolbar {
-    padding: 0 12px;
+    padding: 5px 12px;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 
   .page-controls {

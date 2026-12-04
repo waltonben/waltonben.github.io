@@ -1,6 +1,6 @@
 import * as mupdf from "mupdf"
 import { removeCropMarks } from "./crop-marks"
-import type { PageEdits, SeparationExportSelection } from "./messages"
+import { changesPageBoxes, type PageEdits, type SeparationExportSelection } from "./messages"
 import { applyPageEdits } from "./page-edits"
 import { nameAt, walkPdfObjects } from "./pdf-objects"
 import { removeProcessPlate } from "./process-plate-export"
@@ -138,10 +138,10 @@ export function exportWithoutSeparations(
   bytes: ArrayBuffer,
   plates: SeparationExportSelection[],
   pageEdits?: PageEdits,
-  inks: string[] = ["Black", ...PROCESS_PLATES],
+  inksForPage: (pageIndex: number) => string[] = () => ["Black", ...PROCESS_PLATES],
 ) {
   const uniquePlates = [...new Map(plates.map((plate) => [plate.kind + ":" + plate.name, plate])).values()]
-  if (uniquePlates.length === 0 && !pageEdits?.trim && !pageEdits?.cropMarks) {
+  if (uniquePlates.length === 0 && !changesPageBoxes(pageEdits)) {
     throw new Error("Make an edit before exporting.")
   }
   const orderedPlates = [
@@ -174,9 +174,9 @@ export function exportWithoutSeparations(
       }
     }
 
-    if (pageEdits?.trim || pageEdits?.cropMarks) {
+    if (pageEdits && changesPageBoxes(pageEdits)) {
       const removed = new Set(plates.map(({ name }) => name))
-      applyPageEdits(document, trailer, pageEdits, inks.filter((name) => !removed.has(name)))
+      applyPageEdits(document, trailer, pageEdits, (index) => inksForPage(index).filter((name) => !removed.has(name)))
     }
 
     const saved = document.saveToBuffer("garbage=1,compress")

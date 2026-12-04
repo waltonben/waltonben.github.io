@@ -400,7 +400,7 @@ export function calculateInkCoverage(
 
     for (const spot of preflight.spotColors) {
       const kind: InkCoverageChannel["kind"] = spot.role === "technical" ? "technical" : "spot"
-      if (spot.status !== "used") {
+      if (spot.status !== "used" || (pageIndex < preflight.scannedPages && !spot.pages.includes(pageIndex + 1))) {
         channels.push(channelCoverage(spot.name, kind, 0, 1, pageAreaSquareMillimetres))
         continue
       }

@@ -7,6 +7,8 @@ const MAX_VECTOR_NODES = 50_000
 const MAX_VECTOR_PATHS = 20_000
 const MIN_TINT = 0.001
 const NODE_DEDUPE_POINTS = 0.02
+const OUTLINE_JOIN_POINTS = 1.5
+const PROCESS_NAMES = new Set(["cyan", "magenta", "yellow", "black", "all", "none"])
 
 type MutableGroup = {
   name: string
@@ -68,6 +70,7 @@ export function extractVectorPaths(
   const separationNames = [...new Set(requestedNames.map((name) => name.trim()).filter(Boolean))]
     .slice(0, 64)
   const requested = new Set(separationNames)
+  const discover = requested.size === 0
   const groups = new Map<string, MutableGroup>(
     separationNames.map((name) => [
       name,
@@ -76,6 +79,7 @@ export function extractVectorPaths(
   )
   const cropBox = page.getBounds("CropBox")
   const pageToPdf = page.isPDF() ? mupdf.Matrix.invert((page as mupdf.PDFPage).getTransform()) : null
+  const joinTolerance = pageToPdf ? OUTLINE_JOIN_POINTS * Math.hypot(pageToPdf[0], pageToPdf[1]) : 0
   let totalNodes = 0
   let totalPaths = 0
   let totalOutlineCommands = 0
@@ -89,27 +93,31 @@ export function extractVectorPaths(
     alpha: number,
     filled: boolean,
   ) => {
-    if (alpha <= 0 || truncated) return
+    if (alpha <= 0 || truncated || (colorSpace.getType() !== "Separation" && !colorSpace.isDeviceN())) return
     const parsed = parseSeparationName(colorSpace.getName())
     const activeNames = parsed.names.filter(
       (name, componentIndex) =>
-        requested.has(name) && Math.abs(color[componentIndex] ?? 0) >= MIN_TINT,
+        (discover ? !PROCESS_NAMES.has(name.trim().toLowerCase()) : requested.has(name)) &&
+        Math.abs(color[componentIndex] ?? 0) >= MIN_TINT,
     )
     if (activeNames.length === 0) return
 
     const anchors = collectAnchorPoints(path, matrix, cropBox)
     const outlines = pageToPdf && totalOutlineCommands < MAX_VECTOR_NODES
-      ? collectTrimOutlines(path, mupdf.Matrix.concat(matrix, pageToPdf), filled, () =>
+      ? collectTrimOutlines(path, mupdf.Matrix.concat(matrix, pageToPdf), filled, joinTolerance, () =>
         ++totalOutlineCommands <= MAX_VECTOR_NODES)
       : []
     if (anchors.length === 0 && outlines.length === 0) return
 
     for (const name of activeNames) {
-      const group = groups.get(name)
-      if (!group) continue
-      if (totalPaths >= MAX_VECTOR_PATHS) {
+      let group = groups.get(name)
+      if (totalPaths >= MAX_VECTOR_PATHS || (!group && groups.size >= 64)) {
         truncated = true
         break
+      }
+      if (!group) {
+        group = { name, pathCount: 0, nodes: [], nodeKeys: new Set(), outlines: new Map() }
+        groups.set(name, group)
       }
 
       group.pathCount += 1

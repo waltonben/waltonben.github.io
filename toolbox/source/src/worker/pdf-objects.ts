@@ -10,6 +10,35 @@ export function nameAt(object: mupdf.PDFObject, ...path: (string | number)[]) {
   }
 }
 
+export function copyDictionaryEntries(
+  source: mupdf.PDFObject,
+  target: mupdf.PDFObject,
+  skip: string[] = [],
+) {
+  source.forEach((value, key) => {
+    try {
+      if (typeof key === "string" && !skip.includes(key)) target.put(key, value)
+    } finally {
+      value.destroy()
+    }
+  })
+}
+
+export function readNumbers(object: mupdf.PDFObject, length: number) {
+  if (!object.isArray() || object.length !== length) return null
+  const numbers = []
+  for (let index = 0; index < length; index += 1) {
+    const value = object.get(index)
+    try {
+      if (!value.isNumber() || !Number.isFinite(value.asNumber())) return null
+      numbers.push(value.asNumber())
+    } finally {
+      value.destroy()
+    }
+  }
+  return numbers
+}
+
 export function walkPdfObjects(
   root: mupdf.PDFObject,
   visit: (object: mupdf.PDFObject) => void,

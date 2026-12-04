@@ -2,6 +2,7 @@ import type * as mupdf from "mupdf"
 import type { PdfBox, VectorOutline } from "./messages"
 
 type Point = mupdf.Point
+type OutlinePiece = VectorOutline & { points: Point[] }
 
 export function transformPoint(x: number, y: number, [a, b, c, d, e, f]: mupdf.Matrix): Point {
   return [a * x + c * y + e, b * x + d * y + f]
@@ -29,25 +30,84 @@ function curveExtrema(start: number, control1: number, control2: number, end: nu
 
 const svgPoint = (point: Point) => point.map((value) => Number(value.toFixed(5))).join(" ")
 
+function connectOutlinePieces(pieces: OutlinePiece[], tolerance: number) {
+  if (pieces.length < 2 || !Number.isFinite(tolerance) || tolerance <= 0) return []
+  const parents = pieces.map((_, index) => index)
+  const root = (index: number) => {
+    while (parents[index] !== index) {
+      parents[index] = parents[parents[index]]
+      index = parents[index]
+    }
+    return index
+  }
+
+  const grid = new Map<string, { point: Point; piece: number }>()
+  const size = tolerance / Math.SQRT2
+  for (const [piece, { points }] of pieces.entries()) {
+    for (const point of points) {
+      const x = Math.floor(point[0] / size)
+      const y = Math.floor(point[1] / size)
+      for (let dx = -2; dx <= 2; dx += 1) {
+        for (let dy = -2; dy <= 2; dy += 1) {
+          const candidate = grid.get(`${x + dx}:${y + dy}`)
+          if (candidate && Math.hypot(point[0] - candidate.point[0], point[1] - candidate.point[1]) <= tolerance) {
+            parents[root(piece)] = root(candidate.piece)
+          }
+        }
+      }
+      const cell = `${x}:${y}`
+      if (!grid.has(cell)) grid.set(cell, { point, piece })
+    }
+  }
+
+  const connected = new Map<number, VectorOutline[]>()
+  for (const [index, piece] of pieces.entries()) {
+    const key = root(index)
+    const group = connected.get(key) ?? []
+    group.push(piece)
+    connected.set(key, group)
+  }
+  const outlines: VectorOutline[] = []
+  for (const group of connected.values()) {
+    if (group.length < 2) continue
+    const bounds: PdfBox = [Infinity, Infinity, -Infinity, -Infinity]
+    for (const piece of group) {
+      bounds[0] = Math.min(bounds[0], piece.bounds[0])
+      bounds[1] = Math.min(bounds[1], piece.bounds[1])
+      bounds[2] = Math.max(bounds[2], piece.bounds[2])
+      bounds[3] = Math.max(bounds[3], piece.bounds[3])
+    }
+    if (bounds[0] < bounds[2] && bounds[1] < bounds[3]) {
+      outlines.push({ bounds, path: group.map(({ path }) => path).join(" ") })
+    }
+  }
+  return outlines
+}
+
 export function collectTrimOutlines(
   path: mupdf.Path,
   matrix: mupdf.Matrix,
   filled: boolean,
+  joinTolerance: number,
   consume: () => boolean,
 ): VectorOutline[] {
   const outlines: VectorOutline[] = []
+  const openPieces: OutlinePiece[] = []
   let start: Point | null = null
   let previous: Point | null = null
   let bounds: PdfBox = [0, 0, 0, 0]
   let commands: string[] = []
+  let points: Point[] = []
   let closed = false
   let limited = false
 
   function finish() {
-    if (!limited && start && previous && (commands.length > 2 || commands[1]?.startsWith("C ")) &&
-      (filled || closed || Math.hypot(start[0] - previous[0], start[1] - previous[1]) < 0.02) &&
-      bounds.every(Number.isFinite) && bounds[2] > bounds[0] && bounds[3] > bounds[1]) {
-      outlines.push({ path: commands.join(" ") + " Z", bounds })
+    if (limited || !start || !previous || commands.length < 2 || !bounds.every(Number.isFinite)) return
+    const isRing = filled || closed || Math.hypot(start[0] - previous[0], start[1] - previous[1]) < 0.02
+    const path = commands.join(" ")
+    if (!isRing) openPieces.push({ path, bounds, points })
+    else if ((commands.length > 2 || commands[1]?.startsWith("C ")) && bounds[2] > bounds[0] && bounds[3] > bounds[1]) {
+      outlines.push({ path: path + " Z", bounds })
     }
   }
 
@@ -68,6 +128,7 @@ export function collectTrimOutlines(
       start = previous = point
       bounds = [point[0], point[1], point[0], point[1]]
       commands = ["M " + svgPoint(point)]
+      points = [point]
       closed = false
     },
     lineTo(x, y) {
@@ -76,6 +137,7 @@ export function collectTrimOutlines(
       if (limited) return
       previous = transformPoint(x, y, matrix)
       include(previous)
+      points.push(previous)
       commands.push("L " + svgPoint(previous))
     },
     curveTo(x1, y1, x2, y2, x3, y3) {
@@ -92,6 +154,7 @@ export function collectTrimOutlines(
         include([end[0], y])
       }
       include(end)
+      points.push(end)
       commands.push("C " + [control1, control2, end].map(svgPoint).join(" "))
       previous = end
     },
@@ -100,5 +163,5 @@ export function collectTrimOutlines(
     },
   })
   finish()
-  return outlines
+  return [...outlines, ...connectOutlinePieces(openPieces, joinTolerance)]
 }

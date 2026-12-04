@@ -8,9 +8,9 @@ The app is configured for the existing `/toolbox/` GitHub Pages subdirectory. Vi
 
 ### Milestone 1 — local rendering
 
-- Drag-and-drop and file-picker PDF upload.
+- Drag-and-drop and file-picker PDF opening.
 - Transfer of the source `ArrayBuffer` into a dedicated Web Worker.
-- MuPDF WebAssembly document loading and first-page rendering off the main thread.
+- MuPDF WebAssembly rendering off the main thread, with previous/next controls and direct page-number entry for multi-page PDFs.
 - Transferable RGBA pixel buffers painted onto the bottom canvas.
 - Responsive high-DPI rendering with stale-request protection and pixel limits.
 - In-memory lifecycle only; replacing, closing, or refreshing discards the document.
@@ -29,7 +29,7 @@ The app is configured for the existing `/toolbox/` GitHub Pages subdirectory. Vi
 
 ### Milestone 3 — ink coverage and separation preview
 
-- Worker-side page-one coverage analysis at 72 dpi.
+- Worker-side coverage analysis for the displayed page at 72 dpi.
 - Mean tint percentage for every CMYK, spot, and technical separation.
 - Equivalent 100% solid-ink area in square millimetres.
 - Coverage values shown alongside the existing process-first separation list.
@@ -44,7 +44,7 @@ The app is configured for the existing `/toolbox/` GitHub Pages subdirectory. Vi
 ### Milestone 4 — vector measurement
 
 - Worker-side extraction of move, line, and Bézier endpoint nodes from used technical separations.
-- Page-coordinate geometry stays independent of render resolution and is extracted once per document.
+- Page-coordinate geometry stays independent of render resolution and is extracted for the displayed page.
 - `react-konva` interaction layer above the rendered PDF canvas.
 - Screen-space spatial index for responsive node snapping on large cutter paths.
 - Start/end coordinates, X/Y deltas, and absolute line length in millimetres.
@@ -55,16 +55,16 @@ The current named-ink analysis covers vector paths, text, and image masks. Some 
 
 ### Fit trim and add crop marks
 
-- On page 1, choose a named vector separation under **Separations**, select **Fit trim to outline**, then click a closed cut outline. The proposed TrimBox uses the path bounds, including Bézier extrema, and the BleedBox extends 3 mm around it.
-- The solid trim and dashed bleed guides are preview overlays. **Add crop marks** places eight vector strokes outside the bleed area in the exported PDF. **Original crop marks**, when detected, can be switched off independently.
-- The outline selection survives switching off its separation. Other pages retain their page boxes and do not receive generated marks. The original page areas are kept and expanded if the bleed or marks need more room.
-- The BleedBox describes the extent of existing artwork. The Toolbox cannot extend missing bleed artwork.
+- On any page, choose a named vector separation under **Separations**, select **Fit trim to outline**, then click a cut outline. Closed outlines and connected segments within the same stroke are selectable. The bounds, including Bézier extrema, define a shared TrimBox placed at the same offsets from each page’s original visible edges. The selection survives switching off its separation.
+- An edit to the page boxes saves only the MediaBox and TrimBox. By default the media extends 3 mm past the trim. **Add crop marks** places eight vector strokes outside the bleed area and extends the media to fit. Detected **Original crop marks** can be switched off independently.
+- **Fix bleed** reveals existing off-page artwork and can widen supported, leading page-sized rectangular clips and directly placed page-sized forms. Inspect each page in the preview for any remaining gaps. Without a fitted outline, Fix bleed uses each page’s existing trim or visible page size.
+- The solid trim and dashed 3 mm bleed guides are preview overlays.
 
 ## Export without a separation
 
 Switch ink swatches off under **Separations** or untick crop marks under **Printer’s marks**. Use **Export PDF** to save the edited proof. **Solo** temporarily isolates an ink for inspection. Exit Solo to export your swatch settings.
 
-Standalone spot and technical inks, including single-ink DeviceN colours, can be removed from supported artwork. Process export supports simple device-CMYK and gray vector/text artwork and unmasked lossless 8-bit CMYK images. Multichannel spot colours, inline images, and certain masks, blending, and colour spaces can block export. The app retains the original PDF and reports why a copy could not be created.
+Standalone spot and technical inks, including single-ink DeviceN colours, can be removed from supported artwork. Process export supports simple device-CMYK and gray vector/text artwork and unmasked lossless 8-bit CMYK images. If complex masks, shadings or colour spaces block a process removal, the Toolbox displays an approximate separation preview and explains why export is unavailable for that selection.
 
 ## Run locally
 
