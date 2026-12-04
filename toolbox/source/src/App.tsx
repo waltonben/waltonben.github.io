@@ -13,6 +13,7 @@ import { DropZone } from "./components/DropZone"
 import type { MeasurementSelection } from "./components/MeasureOverlay"
 import { PdfCanvas } from "./components/PdfCanvas"
 import { PreflightPanel } from "./components/PreflightPanel"
+import { CmykConversion } from "./components/CmykConversion"
 import { TrimOverlay } from "./components/TrimOverlay"
 import { usePdfWorker } from "./hooks/usePdfWorker"
 import {
@@ -91,6 +92,10 @@ function App() {
     vectorGeometry,
     vectorError,
     separationExport,
+    convertedProfile,
+    convertingColors,
+    conversionError,
+    convertColors,
     loadFile,
     renderPage,
     inspectDocument,
@@ -146,11 +151,12 @@ function App() {
     ].filter((name) => name !== soloPlate)
   }, [preflight, soloPlate])
   const pageEdits = useMemo<PageEdits>(() => ({ trim, cropMarks: addCropMarks, fixBleed }), [trim, addCropMarks, fixBleed])
-  const proofKey = editedProofKey(removalPlates, pageEdits)
+  const proofKey = editedProofKey(removalPlates, pageEdits, convertedProfile)
+  const baseProofKey = editedProofKey([], undefined, convertedProfile)
   const activePage = renderedPage?.pageIndex === pageIndex ? renderedPage : null
   const proofError = activePage?.removalKey === proofKey ? activePage.exportError : null
   const trimPickerVisible = pickingTrim && !soloPlate
-  const canExport = !soloPlate && !trimPickerVisible && Boolean(proofKey) && status === "ready"
+  const canExport = !soloPlate && !trimPickerVisible && !convertingColors && Boolean(proofKey) && status === "ready"
     && activePage?.removalKey === proofKey && !proofError
   const currentExport = separationExport.status !== "idle" && separationExport.key === proofKey
     ? separationExport
@@ -158,7 +164,8 @@ function App() {
   const exporting = separationExport.status === "working"
   const downloadUrl = currentExport?.status === "ready" ? currentExport.url : null
   const proofPreviewActive = Boolean(proofKey || soloPlate)
-  const measureVisible = measureActive && !proofPreviewActive && !trimPickerVisible
+  const filteredArtwork = Boolean(editedProofKey(removalPlates, pageEdits) || soloPlate)
+  const measureVisible = measureActive && !filteredArtwork && !trimPickerVisible
   const measurableSeparationNames = useMemo(
     () =>
       preflight?.spotColors
@@ -184,6 +191,9 @@ function App() {
   const renderedZoom = activePage?.zoom
   const renderedRotation = activePage?.rotation
   const pageOptionsVisible = preflightStatus === "ready" && !soloPlate && !trimPickerVisible
+  const marksHaveInk = addCropMarks && activePage?.proofBoxes && activePage.removalKey === proofKey && !proofError
+    ? activePage.pageSize.mediaWidthMillimetres > activePage.pageSize.trimWidthMillimetres + 6.1
+    : null
 
   useEffect(() => {
     const element = canvasViewportRef.current
@@ -205,7 +215,7 @@ function App() {
   }, [document])
 
   useEffect(() => {
-    if (!document || viewportSize.width === 0 || viewportSize.height === 0) return
+    if (!document || convertingColors || viewportSize.width === 0 || viewportSize.height === 0) return
     renderPage(
       pageIndex,
       viewportSize.width,
@@ -220,6 +230,7 @@ function App() {
     )
   }, [
     document,
+    convertingColors,
     pageEdits,
     pageIndex,
     pageOptionsVisible,
@@ -256,6 +267,11 @@ function App() {
 
   useEffect(() => {
     if (preflightStatus !== "ready" || !preflight) return
+    if (!preflight.processColors.length) {
+      setRemovalPlates((current) => current.some(({ kind }) => kind === "process")
+        ? current.filter(({ kind }) => kind !== "process")
+        : current)
+    }
     const outsideScan = pageIndex >= preflight.scannedPages
     if (outsideScan || measurableSeparationNames.length > 0) {
       extractVectorPaths(pageIndex, outsideScan ? [] : measurableSeparationNames)
@@ -577,8 +593,19 @@ function App() {
               processPlates={processPlates}
               removalPlates={removalPlates}
               soloPlate={soloPlate}
-              exporting={exporting}
+              exporting={exporting || convertingColors}
+              colorConversion={preflight && (
+                <CmykConversion
+                  preflight={preflight}
+                  profileName={convertedProfile}
+                  working={convertingColors}
+                  error={conversionError}
+                  disabled={exporting || Boolean(soloPlate) || trimPickerVisible}
+                  onConvert={convertColors}
+                />
+              )}
               addCropMarks={addCropMarks}
+              marksHaveInk={marksHaveInk}
               onAddCropMarks={(enabled) => { setPickingTrim(false); setAddCropMarks(enabled) }}
               trimControls={selectedTrimGroup ? (
                 <div className="trim-controls">
@@ -612,7 +639,7 @@ function App() {
               ) : measurableSeparationNames.length > 0 && (vectorStatus === "ready" || vectorStatus === "error") ? (
                 <p className="helper-copy">{vectorError ?? "Fit trim requires a closed or connected vector outline on this page."}</p>
               ) : null}
-              proofPreviewActive={proofPreviewActive || trimPickerVisible}
+              proofPreviewActive={filteredArtwork || trimPickerVisible}
               onToggleSeparation={toggleSeparation}
               onIsolateSeparation={isolateSeparation}
               onExitSolo={() => setSoloPlate(null)}
@@ -701,7 +728,7 @@ function App() {
                     type="button"
                     aria-label="Toggle vector measurement tool"
                     aria-pressed={measureVisible}
-                    disabled={!selectedMeasurementGroup || proofPreviewActive || trimPickerVisible}
+                    disabled={!selectedMeasurementGroup || filteredArtwork || trimPickerVisible || convertingColors}
                     title={
                       vectorStatus === "loading"
                         ? "Extracting named-separation vector paths…"
@@ -804,11 +831,12 @@ function App() {
               <div className="canvas-stage">
                 {activePage && (
                   <div
-                    className={`canvas-stack ${preflightStatus === "ready" && ((!proofPreviewActive && !measureActive) || trimPickerVisible) ? "canvas-stack--inspectable" : ""}`}
+                    className={`canvas-stack ${preflightStatus === "ready" && ((!filteredArtwork && !measureActive) || trimPickerVisible) ? "canvas-stack--inspectable" : ""}`}
                     onPointerDown={(event) => {
                       if (
                         preflightStatus !== "ready" ||
-                        proofPreviewActive ||
+                        filteredArtwork ||
+                        convertingColors ||
                         measureActive ||
                         trimPickerVisible ||
                         status !== "ready" ||
@@ -841,7 +869,7 @@ function App() {
                         width={activePage.cssWidth}
                         height={activePage.cssHeight}
                         transform={activePage.pdfToView}
-                        outlines={trimPickerVisible && !exporting && !activePage.removalKey ? selectedTrimGroup?.outlines ?? [] : []}
+                        outlines={trimPickerVisible && !exporting && activePage.removalKey === baseProofKey ? selectedTrimGroup?.outlines ?? [] : []}
                         boxes={activePage.proofBoxes}
                         onPick={(outline) => { setTrim({ pageIndex, bounds: outline.bounds }); setPickingTrim(false) }}
                       />

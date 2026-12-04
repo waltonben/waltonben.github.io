@@ -1,9 +1,10 @@
 import * as mupdf from "mupdf"
 import { BLEED_POINTS, POINTS_PER_MM, type PageEdits, type PdfBox } from "./messages"
 import { recoverPageBleed } from "./bleed-recovery"
+import { TOOLBOX_MARKS_KEY } from "./crop-marks"
 import { copyDictionaryEntries, nameAt, walkPdfObjects } from "./pdf-objects"
+import { collectRegistrationInks, PROCESS_INKS } from "./registration-inks"
 
-const PROCESS_INKS = ["Cyan", "Magenta", "Yellow", "Black"]
 const MARK_OFFSET_MM = 4
 const MARK_LENGTH_MM = 4
 const MARK_WIDTH_POINTS = 0.25
@@ -22,46 +23,17 @@ function writeBox(document: mupdf.PDFDocument, page: mupdf.PDFObject, name: stri
   }
 }
 
-function addSpotMarkColorSpace(
-  document: mupdf.PDFDocument,
-  page: mupdf.PDFObject,
-  trailer: mupdf.PDFObject,
-  name: string,
-) {
-  const spotSpaces: mupdf.PDFObject[] = []
-  walkPdfObjects(trailer, (object) => {
-    if (spotSpaces.length || !object.isArray() ||
-      nameAt(object, 0) !== "Separation" || nameAt(object, 1) !== name) return
-    spotSpaces.push(object.resolve())
-  })
-  const spotSpace = spotSpaces[0]
-  if (!spotSpace) return null
+type RegistrationInks = ReturnType<typeof collectRegistrationInks>
 
-  const originalResources = page.getInheritable("Resources")
-  const originalSpaces = originalResources.get("ColorSpace")
-  const resources = document.newDictionary()
-  const spaces = document.newDictionary()
-  try {
-    copyDictionaryEntries(originalResources, resources, ["ColorSpace"])
-    copyDictionaryEntries(originalSpaces, spaces)
-    let resourceName = "ToolboxMarkInk"
-    for (let suffix = 1; ; suffix += 1) {
-      const entry = spaces.get(resourceName)
-      const available = entry.isNull()
-      entry.destroy()
-      if (available) break
-      resourceName = "ToolboxMarkInk" + suffix
-    }
-    spaces.put(resourceName, spotSpace)
-    resources.put("ColorSpace", spaces)
-    page.put("Resources", resources)
-    return "/" + resourceName + " CS 1 SCN"
-  } finally {
-    spaces.destroy()
-    resources.destroy()
-    originalSpaces.destroy()
-    originalResources.destroy()
-    spotSpace.destroy()
+function availableName(dictionary: mupdf.PDFObject, prefix: string) {
+  let suffix = 0
+  while (true) {
+    const name = prefix + (suffix || "")
+    const existing = dictionary.get(name)
+    const available = existing.isNull()
+    existing.destroy()
+    if (available) return name
+    suffix += 1
   }
 }
 
@@ -69,15 +41,60 @@ function markPaint(
   document: mupdf.PDFDocument,
   page: mupdf.PDFObject,
   trailer: mupdf.PDFObject,
-  inks: string[],
+  inks: RegistrationInks,
 ) {
-  for (const ink of inks) {
-    const channel = PROCESS_INKS.indexOf(ink)
-    if (channel >= 0) return PROCESS_INKS.map((_, index) => index === channel ? 1 : 0).join(" ") + " K"
-    const spotPaint = addSpotMarkColorSpace(document, page, trailer, ink)
-    if (spotPaint) return spotPaint
+  const original = page.getInheritable("Resources")
+  const originalSpaces = original.isDictionary() ? original.get("ColorSpace") : document.newNull()
+  const originalStates = original.isDictionary() ? original.get("ExtGState") : document.newNull()
+  const resources = document.newDictionary()
+  const spaces = document.newDictionary()
+  const states = document.newDictionary()
+  const namedSpaces = new Map<string, mupdf.PDFObject>()
+  const requested = new Set(inks.spots.map(({ name }) => name))
+  try {
+    copyDictionaryEntries(original, resources, ["ColorSpace", "ExtGState"])
+    copyDictionaryEntries(originalSpaces, spaces)
+    copyDictionaryEntries(originalStates, states)
+    if (requested.size > 0) {
+      walkPdfObjects(trailer, (object) => {
+        if (!object.isArray() || nameAt(object, 0) !== "Separation") return
+        const name = nameAt(object, 1)
+        if (requested.has(name) && !namedSpaces.has(name)) namedSpaces.set(name, object.resolve())
+      })
+    }
+    const overprint = availableName(states, "ToolboxMarkOverprint")
+    states.put(overprint, { OP: true, OPM: 1 })
+    const paint: string[] = []
+    if (inks.process.length) {
+      paint.push(PROCESS_INKS.map((name) => inks.process.includes(name) ? 1 : 0).join(" ") + " K")
+    }
+    for (const { name, previewColor } of inks.spots) {
+      const key = availableName(spaces, "ToolboxMarkInk")
+      const existing = namedSpaces.get(name)
+      if (existing) {
+        spaces.put(key, existing)
+      } else {
+        // A colorant embedded only in DeviceN can still be addressed by name.
+        const rgb = (previewColor ?? "#444444").slice(1).match(/.{2}/g)!
+          .map((value) => Number.parseInt(value, 16) / 255)
+        spaces.put(key, ["Separation", name, "DeviceRGB",
+          { FunctionType: 2, Domain: [0, 1], C0: [1, 1, 1], C1: rgb, N: 1 }])
+      }
+      paint.push("/" + key + " CS 1 SCN")
+    }
+    resources.put("ColorSpace", spaces)
+    resources.put("ExtGState", states)
+    page.put("Resources", resources)
+    return { overprint, paint }
+  } finally {
+    for (const space of namedSpaces.values()) space.destroy()
+    states.destroy()
+    spaces.destroy()
+    resources.destroy()
+    originalStates.destroy()
+    originalSpaces.destroy()
+    original.destroy()
   }
-  throw new Error("Crop marks need an available process ink or a named spot ink.")
 }
 
 function appendMarks(
@@ -86,27 +103,30 @@ function appendMarks(
   trailer: mupdf.PDFObject,
   [left, bottom, right, top]: PdfBox,
   unitsPerPoint: number,
-  inks: string[],
+  inks: RegistrationInks,
 ) {
   const offset = MARK_OFFSET_MM * POINTS_PER_MM * unitsPerPoint
   const length = MARK_LENGTH_MM * POINTS_PER_MM * unitsPerPoint
   const coordinate = (value: number) => value.toFixed(6)
   const stroke = (x1: number, y1: number, x2: number, y2: number) =>
     coordinate(x1) + " " + coordinate(y1) + " m " + coordinate(x2) + " " + coordinate(y2) + " l"
-  const commands = ["\nQ\nq", markPaint(document, page, trailer, inks),
+  const { overprint, paint } = markPaint(document, page, trailer, inks)
+  const commands = ["\nQ\nq", "/" + overprint + " gs",
     coordinate(MARK_WIDTH_POINTS * unitsPerPoint) + " w", "0 J", "[] 0 d"]
+  const segments: string[] = []
   for (const [x, horizontal] of [[left, -1], [right, 1]]) {
     for (const [y, vertical] of [[bottom, -1], [top, 1]]) {
-      commands.push(stroke(x + horizontal * offset, y, x + horizontal * (offset + length), y))
-      commands.push(stroke(x, y + vertical * offset, x, y + vertical * (offset + length)))
+      segments.push(stroke(x + horizontal * offset, y, x + horizontal * (offset + length), y))
+      segments.push(stroke(x, y + vertical * offset, x, y + vertical * (offset + length)))
     }
   }
-  commands.push("S", "Q\n")
+  for (const color of paint) commands.push(color, ...segments, "S")
+  commands.push("Q\n")
 
   const contents = page.get("Contents")
   const streams = document.newArray()
   const start = document.addStream("q\n", {})
-  const end = document.addStream(commands.join("\n"), {})
+  const end = document.addStream(commands.join("\n"), { [TOOLBOX_MARKS_KEY]: true })
   try {
     streams.push(start)
     if (contents.isArray()) {
@@ -175,10 +195,10 @@ export function applyPageEdits(
   document: mupdf.PDFDocument,
   trailer: mupdf.PDFObject,
   edits: PageEdits,
-  inksForPage: (pageIndex: number) => string[],
 ) {
   const template = edits.trim && trimTemplate(document, edits.trim)
   const pages = document.countPages()
+  const pageTrims: { trim: PdfBox; unitsPerPoint: number }[] = []
   for (let index = 0; index < pages; index += 1) {
     const page = document.loadPage(index)
     const object = page.getObject()
@@ -197,23 +217,34 @@ export function applyPageEdits(
         throw new Error(`Page ${index + 1} has invalid trim dimensions.`)
       }
       const bleed = outset(trim, BLEED_POINTS * unitsPerPoint)
-      const sheet = edits.cropMarks
-        ? outset(trim, (MARK_OFFSET_MM + MARK_LENGTH_MM) * POINTS_PER_MM * unitsPerPoint)
-        : bleed
 
       if (edits.fixBleed) {
         const original = [originalCrop, originalTrim, page.getBounds("MediaBox")]
           .map((box) => mupdf.Rect.transform(box, toPdf))
         recoverPageBleed(document, object, original, bleed, unitsPerPoint)
       }
-      writeBox(document, object, "MediaBox", sheet)
+      writeBox(document, object, "MediaBox", bleed)
       writeBox(document, object, "TrimBox", trim)
       for (const name of ["CropBox", "BleedBox", "ArtBox"]) object.delete(name)
-      if (edits.cropMarks) appendMarks(document, object, trailer, trim, unitsPerPoint, inksForPage(index))
+      pageTrims.push({ trim, unitsPerPoint })
     } finally {
       object.destroy()
       page.destroy()
     }
   }
   removeInheritedCropBoxes(trailer)
+  if (!edits.cropMarks) return
+  const inks = collectRegistrationInks(document)
+  if (!inks.process.length && !inks.spots.length) return
+
+  for (const [index, { trim, unitsPerPoint }] of pageTrims.entries()) {
+    const object = document.findPage(index)
+    try {
+      const sheet = outset(trim, (MARK_OFFSET_MM + MARK_LENGTH_MM) * POINTS_PER_MM * unitsPerPoint)
+      writeBox(document, object, "MediaBox", sheet)
+      appendMarks(document, object, trailer, trim, unitsPerPoint, inks)
+    } finally {
+      object.destroy()
+    }
+  }
 }

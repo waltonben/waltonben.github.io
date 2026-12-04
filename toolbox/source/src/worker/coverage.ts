@@ -98,7 +98,7 @@ function releaseBorrowedShade(shade: mupdf.Shade) {
 export function renderProcessPlates(
   page: mupdf.Page,
   matrix: mupdf.Matrix,
-  { withAlpha = false, includeRegistration = true } = {},
+  { withAlpha = false, includeRegistration = true, includeRgb = true } = {},
 ) {
   const pixmap = new mupdf.Pixmap(
     mupdf.ColorSpace.DeviceCMYK,
@@ -117,6 +117,7 @@ export function renderProcessPlates(
     color: number[],
     alpha: number,
   ) => {
+    if (!includeRgb && colorSpace.isRGB()) return
     let paintColorSpace = colorSpace
     let paintColor = color
     if (isNamedSeparation(colorSpace)) {
@@ -165,7 +166,7 @@ export function renderProcessPlates(
       releaseAfter([image], () => {
         const colorSpace = image.getColorSpace()
         try {
-          if (!isNonProcessNamedSeparation(colorSpace)) draw.fillImage(image, ctm, alpha)
+          if ((includeRgb || !colorSpace?.isRGB()) && !isNonProcessNamedSeparation(colorSpace)) draw.fillImage(image, ctm, alpha)
         } finally {
           colorSpace?.destroy()
         }

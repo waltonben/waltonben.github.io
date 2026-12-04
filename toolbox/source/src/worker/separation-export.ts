@@ -1,5 +1,5 @@
 import * as mupdf from "mupdf"
-import { removeCropMarks } from "./crop-marks"
+import { removeCropMarks, removeToolboxCropMarks } from "./crop-marks"
 import { changesPageBoxes, type PageEdits, type SeparationExportSelection } from "./messages"
 import { applyPageEdits } from "./page-edits"
 import { nameAt, walkPdfObjects } from "./pdf-objects"
@@ -138,7 +138,6 @@ export function exportWithoutSeparations(
   bytes: ArrayBuffer,
   plates: SeparationExportSelection[],
   pageEdits?: PageEdits,
-  inksForPage: (pageIndex: number) => string[] = () => ["Black", ...PROCESS_PLATES],
 ) {
   const uniquePlates = [...new Map(plates.map((plate) => [plate.kind + ":" + plate.name, plate])).values()]
   if (uniquePlates.length === 0 && !changesPageBoxes(pageEdits)) {
@@ -155,6 +154,10 @@ export function exportWithoutSeparations(
     if (!document.hasPermission("edit")) throw new Error("This PDF restricts editing.")
     if (document.wasRepaired()) {
       throw new Error("The PDF had to be repaired on opening. Save a repaired copy before editing.")
+    }
+
+    if (pageEdits?.cropMarks && !uniquePlates.some(({ kind }) => kind === "crop-marks")) {
+      removeToolboxCropMarks(document)
     }
 
     for (const { name, kind } of orderedPlates) {
@@ -175,8 +178,7 @@ export function exportWithoutSeparations(
     }
 
     if (pageEdits && changesPageBoxes(pageEdits)) {
-      const removed = new Set(plates.map(({ name }) => name))
-      applyPageEdits(document, trailer, pageEdits, (index) => inksForPage(index).filter((name) => !removed.has(name)))
+      applyPageEdits(document, trailer, pageEdits)
     }
 
     const saved = document.saveToBuffer("garbage=1,compress")

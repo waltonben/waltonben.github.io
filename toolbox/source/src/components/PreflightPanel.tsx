@@ -18,8 +18,10 @@ type PreflightPanelProps = {
   removalPlates: SeparationExportSelection[]
   soloPlate: string | null
   exporting: boolean
+  colorConversion: ReactNode
   trimControls: ReactNode
   addCropMarks: boolean
+  marksHaveInk: boolean | null
   onAddCropMarks: (enabled: boolean) => void
   proofPreviewActive: boolean
   onToggleSeparation: (plate: SeparationExportSelection) => void
@@ -58,8 +60,10 @@ export function PreflightPanel({
   removalPlates,
   soloPlate,
   exporting,
+  colorConversion,
   trimControls,
   addCropMarks,
+  marksHaveInk,
   onAddCropMarks,
   proofPreviewActive,
   onToggleSeparation,
@@ -162,6 +166,7 @@ export function PreflightPanel({
         {preflight.pdfStandard && (
           <div className="pdf-standard-badge">Declared {preflight.pdfStandard}</div>
         )}
+        {colorConversion}
       </div>
 
       <div className="sidebar__section">
@@ -250,7 +255,10 @@ export function PreflightPanel({
           />
           Add crop marks
         </label>
-        {addCropMarks && <p className="helper-copy printer-mark__note">Aligned to the trim, outside the 3 mm bleed.</p>}
+        {addCropMarks && <p className="helper-copy printer-mark__note">
+          {marksHaveInk === false ? "Crop marks need at least one retained printing ink." :
+            "On every retained printing ink, outside the 3 mm bleed."}
+        </p>}
       </div>
 
       <div className="sidebar__section">

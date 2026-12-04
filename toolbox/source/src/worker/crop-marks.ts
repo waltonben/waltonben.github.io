@@ -19,6 +19,88 @@ const ALIGNMENT = 0.12
 const MAX_GAP = 72
 const MAX_CANDIDATES = 32
 const DEFAULT_STATE: GraphicsState = { matrix: mupdf.Matrix.identity, registration: false, tint: 0, width: 1 }
+export const TOOLBOX_MARKS_KEY = "ToolboxCropMarks"
+const LEGACY_PAINT = /^(?:[01] [01] [01] [01] K|\/ToolboxMarkInk\d* CS 1 SCN)$/
+const LEGACY_LINE = /^-?\d+\.\d{6} -?\d+\.\d{6} m -?\d+\.\d{6} -?\d+\.\d{6} l$/
+
+function wrappedToolboxMarks(contents: mupdf.PDFObject, firstIndex = 0, lastIndex = contents.length - 1) {
+  if (!contents.isArray() || lastIndex - firstIndex < 2) return false
+  const first = contents.get(firstIndex)
+  const last = contents.get(lastIndex)
+  const tag = last.isStream() ? last.get(TOOLBOX_MARKS_KEY) : null
+  const length = last.isStream() ? last.get("Length") : null
+  try {
+    if (!first.isStream() || !last.isStream()) return false
+    if (!tag?.asBoolean()) {
+      if (!length?.isNumber() || length.asNumber() > 1500) return false
+      const tail = new TextDecoder().decode(readContent(last)).trim().split("\n")
+      if (tail.length !== 16 || tail[0] !== "Q" || tail[1] !== "q" || !LEGACY_PAINT.test(tail[2]) ||
+        !/^\d+\.\d{6} w$/.test(tail[3]) || tail[4] !== "0 J" || tail[5] !== "[] 0 d" ||
+        !tail.slice(6, 14).every((line) => LEGACY_LINE.test(line)) || tail[14] !== "S" || tail[15] !== "Q") return false
+    }
+    const openingLength = first.get("Length")
+    try {
+      return openingLength.asNumber() <= 40 && new TextDecoder().decode(readContent(first)).trim() === "q"
+    } finally {
+      openingLength.destroy()
+    }
+  } finally {
+    length?.destroy()
+    tag?.destroy()
+    last.destroy()
+    first.destroy()
+  }
+}
+
+export function hasToolboxCropMarks(document: mupdf.PDFDocument, pageCount: number) {
+  for (let index = 0; index < pageCount; index += 1) {
+    const page = document.findPage(index)
+    const contents = page.get("Contents")
+    try {
+      if (wrappedToolboxMarks(contents)) return true
+    } finally {
+      contents.destroy()
+      page.destroy()
+    }
+  }
+  return false
+}
+
+export function removeToolboxCropMarks(document: mupdf.PDFDocument) {
+  let changed = false
+  for (let index = 0; index < document.countPages(); index += 1) {
+    const page = document.findPage(index)
+    const contents = page.get("Contents")
+    try {
+      let first = 0
+      let last = contents.length - 1
+      while (wrappedToolboxMarks(contents, first, last)) {
+        first += 1
+        last -= 1
+      }
+      if (first === 0) continue
+      const retained = document.newArray()
+      try {
+        for (let index = first; index <= last; index += 1) {
+          const stream = contents.get(index)
+          try {
+            retained.push(stream)
+          } finally {
+            stream.destroy()
+          }
+        }
+        page.put("Contents", retained)
+        changed = true
+      } finally {
+        retained.destroy()
+      }
+    } finally {
+      contents.destroy()
+      page.destroy()
+    }
+  }
+  return changed
+}
 
 function readArray(object: mupdf.PDFObject, length: number) {
   if (!object.isArray() || object.length !== length) return null
@@ -292,7 +374,7 @@ export function hasCropMarks(document: mupdf.PDFDocument, pageCount: number) {
 }
 
 export function removeCropMarks(document: mupdf.PDFDocument) {
-  let changed = false
+  let changed = removeToolboxCropMarks(document)
   editPages(document, (bytes, resources, page) => {
     let edits
     try {

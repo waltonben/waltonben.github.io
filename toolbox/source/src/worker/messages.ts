@@ -12,7 +12,8 @@ export function changesPageBoxes(edits?: PageEdits) {
   return Boolean(edits?.trim || edits?.cropMarks || edits?.fixBleed)
 }
 
-export function editedProofKey(plates: SeparationExportSelection[], pageEdits?: PageEdits) {
+export function editedProofKey(plates: SeparationExportSelection[], pageEdits?: PageEdits, cmykProfile?: string | null) {
+  if (cmykProfile) return JSON.stringify([plates, pageEdits ?? null, cmykProfile])
   if (changesPageBoxes(pageEdits)) return JSON.stringify([plates, pageEdits])
   return plates.length ? JSON.stringify(plates) : null
 }
@@ -57,7 +58,10 @@ export type OutputIntentInfo = {
   components?: number
   iccVersion?: string
   profileClass?: string
+  embeddedProfile: boolean
 }
+
+export type CmykProfile = { kind: "embedded" } | { kind: "file"; name: string; bytes: ArrayBuffer }
 
 export type ColorSpaceInfo = {
   name: string
@@ -215,6 +219,13 @@ export type ExportSeparationRequest = {
   pageEdits?: PageEdits
 }
 
+export type ConvertColorsRequest = {
+  type: "CONVERT_RGB_TO_CMYK"
+  requestId: number
+  documentId: string
+  profile: CmykProfile | null
+}
+
 export type SeparationExportStatus =
   | { status: "idle" }
   | { status: "working"; key: string }
@@ -230,6 +241,7 @@ export type WorkerRequest =
   | ExtractVectorPathsRequest
   | CloseDocumentRequest
   | ExportSeparationRequest
+  | ConvertColorsRequest
 
 export type WorkerReadyResponse = {
   type: "WORKER_READY"
@@ -306,10 +318,17 @@ export type SeparationExportedResponse = {
   bytes: ArrayBuffer
 }
 
+export type ColorsConvertedResponse = {
+  type: "COLORS_CONVERTED"
+  requestId: number
+  profileName: string | null
+  preflight: DocumentPreflight
+}
+
 export type WorkerErrorResponse = {
   type: "WORKER_ERROR"
   requestId?: number
-  scope: "worker" | "document" | "render" | "preflight" | "sample" | "coverage" | "vector" | "export"
+  scope: "worker" | "document" | "render" | "preflight" | "sample" | "coverage" | "vector" | "export" | "conversion"
   code:
     | "INVALID_FILE"
     | "PASSWORD_REQUIRED"
@@ -338,4 +357,5 @@ export type WorkerResponse =
   | VectorPathsExtractedResponse
   | DocumentClosedResponse
   | SeparationExportedResponse
+  | ColorsConvertedResponse
   | WorkerErrorResponse

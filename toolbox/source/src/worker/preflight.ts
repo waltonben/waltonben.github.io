@@ -1,5 +1,5 @@
 import * as mupdf from "mupdf"
-import { hasCropMarks } from "./crop-marks"
+import { hasCropMarks, hasToolboxCropMarks } from "./crop-marks"
 import type {
   ColorModel,
   ColorSpaceInfo,
@@ -10,7 +10,7 @@ import type {
 
 const MAX_PREFLIGHT_PAGES = 250
 const PROCESS_COLOR_NAMES = new Set(["cyan", "magenta", "yellow", "black", "all", "none"])
-const TECHNICAL_INK_PATTERN = /(?:cut|crease|dieline|die[ -]?line|knife|uv|varnish|white|emboss|construct|guide)/i
+const TECHNICAL_INK_PATTERN = /(?:cut|crease|dieline|\bdie\b|\blive(?:[ _-]+area)?\b|knife|uv|varnish|white|emboss|construct|guide)/i
 
 type MutableColorSpace = Omit<ColorSpaceInfo, "pages" | "usages"> & {
   pages: Set<number>
@@ -115,8 +115,9 @@ function inspectOutputIntent(intent: mupdf.PDFObject): OutputIntentInfo {
   let profileName: string | undefined
   let iccVersion: string | undefined
   let profileClass: string | undefined
+  const embeddedProfile = profile.isStream()
 
-  if (profile.isStream()) {
+  if (embeddedProfile) {
     const buffer = profile.readStream()
     try {
       const bytes = buffer.asUint8Array()
@@ -133,6 +134,7 @@ function inspectOutputIntent(intent: mupdf.PDFObject): OutputIntentInfo {
       buffer.destroy()
     }
   }
+  profile.destroy()
 
   return {
     subtype: getOptionalString(intent, "S"),
@@ -145,6 +147,7 @@ function inspectOutputIntent(intent: mupdf.PDFObject): OutputIntentInfo {
     components,
     iccVersion,
     profileClass,
+    embeddedProfile,
   }
 }
 
@@ -285,13 +288,14 @@ export function preflightPdf(
   documentId: string,
   document: mupdf.PDFDocument,
   onProgress: (completedPages: number, totalPages: number) => void,
+  pageLimit = MAX_PREFLIGHT_PAGES,
 ): DocumentPreflight {
   const colorSpaces = new Map<string, MutableColorSpace>()
   const spots = new Map<string, MutableSpot>()
   const outputIntents: OutputIntentInfo[] = []
   const declaredOrder: string[] = []
   const totalPages = document.countPages()
-  const scannedPages = Math.min(totalPages, MAX_PREFLIGHT_PAGES)
+  const scannedPages = Math.min(totalPages, pageLimit)
 
   const trailer = document.getTrailer()
   const info = trailer.get("Info")
@@ -449,8 +453,9 @@ export function preflightPdf(
       .sort((a, b) => b.occurrences - a.occurrences),
     spotColors: serializedSpots,
     processColors: hasCmyk ? ["Cyan", "Magenta", "Yellow", "Black"] : [],
-    cropMarks: [...colorSpaces.values()].some(({ name }) => parseSeparationName(name).names.includes("All"))
-      && hasCropMarks(document, scannedPages),
+    cropMarks: hasToolboxCropMarks(document, scannedPages) ||
+      ([...colorSpaces.values()].some(({ name }) => parseSeparationName(name).names.includes("All"))
+        && hasCropMarks(document, scannedPages)),
     scannedPages,
     totalPages,
     warnings,

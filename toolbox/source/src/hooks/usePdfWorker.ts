@@ -3,6 +3,7 @@ import {
   MAX_FILE_BYTES,
   editedProofKey,
   type ColorSample,
+  type CmykProfile,
   type DocumentPreflight,
   type DocumentSummary,
   type InkCoverageReport,
@@ -55,6 +56,9 @@ type PdfWorkerState = {
   vectorGeometry: VectorGeometryReport | null
   vectorError: string | null
   separationExport: SeparationExportStatus
+  convertedProfile: string | null
+  convertingColors: boolean
+  conversionError: string | null
 }
 
 const initialState: PdfWorkerState = {
@@ -76,6 +80,9 @@ const initialState: PdfWorkerState = {
   vectorGeometry: null,
   vectorError: null,
   separationExport: { status: "idle" },
+  convertedProfile: null,
+  convertingColors: false,
+  conversionError: null,
 }
 
 function fileLooksLikePdf(file: File) {
@@ -92,6 +99,7 @@ export function usePdfWorker() {
   const newestCoverageRequestRef = useRef(0)
   const newestSampleRequestRef = useRef(0)
   const newestVectorRequestRef = useRef(0)
+  const newestConversionRequestRef = useRef(0)
   const loadTokenRef = useRef(0)
   const exportJobRef = useRef<{
     key: string
@@ -239,7 +247,30 @@ export function usePdfWorker() {
           }))
           break
         }
+        case "COLORS_CONVERTED":
+          if (response.requestId !== newestConversionRequestRef.current) return
+          setState((current) => {
+            if (current.document?.documentId !== response.preflight.documentId) return current
+            return {
+              ...current,
+              convertedProfile: response.profileName,
+              convertingColors: false,
+              conversionError: null,
+              preflight: response.preflight,
+              coverage: null,
+              sample: null,
+              sampleStatus: "idle",
+              vectorGeometry: null,
+              vectorStatus: "idle",
+            }
+          })
+          break
         case "WORKER_ERROR":
+          if (response.scope === "conversion") {
+            if (response.requestId !== newestConversionRequestRef.current) return
+            setState((current) => ({ ...current, convertingColors: false, conversionError: response.message }))
+            return
+          }
           if (response.scope === "export") {
             const job = exportJobRef.current
             if (!job || job.requestId !== response.requestId) return
@@ -499,21 +530,37 @@ export function usePdfWorker() {
 
   const exportSeparations = useCallback((plates: SeparationExportSelection[], pageEdits?: PageEdits) => {
     const document = state.document
-    const key = editedProofKey(plates, pageEdits)
+    const key = editedProofKey(plates, pageEdits, state.convertedProfile)
     if (!document || !key || exportJobRef.current || !workerRef.current) return
 
     clearExport()
     const requestId = nextRequestId()
     const singleName = plates[0]?.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60)
     const label = plates.length === 1 ? (singleName || "plate") : plates.length + "-plates"
-    const suffix = (pageEdits?.trim ? "-trimmed" : "") + (pageEdits?.fixBleed ? "-bleed" : "")
+    const suffix = (state.convertedProfile ? "-CMYK" : "")
+      + (pageEdits?.trim ? "-trimmed" : "") + (pageEdits?.fixBleed ? "-bleed" : "")
       + (pageEdits?.cropMarks ? "-with-crop-marks" : "")
       + (plates.length ? "-without-" + label : "")
     const fileName = document.fileName.replace(/\.pdf$/i, "") + suffix + ".pdf"
     exportJobRef.current = { key, requestId, documentId: document.documentId, fileName }
     setState((current) => ({ ...current, separationExport: { status: "working", key } }))
     post({ plates, pageEdits, type: "EXPORT_WITHOUT_SEPARATIONS", requestId, documentId: document.documentId })
-  }, [clearExport, nextRequestId, post, state.document])
+  }, [clearExport, nextRequestId, post, state.convertedProfile, state.document])
+
+  const convertColors = useCallback((profile: CmykProfile | null) => {
+    const document = state.document
+    if (!document || !workerRef.current || state.convertingColors || exportJobRef.current) return
+    const requestId = nextRequestId()
+    newestConversionRequestRef.current = requestId
+    newestRenderRequestRef.current = requestId
+    newestCoverageRequestRef.current = requestId
+    newestVectorRequestRef.current = requestId
+    newestSampleRequestRef.current = requestId
+    clearExport()
+    setState((current) => ({ ...current, convertingColors: true, conversionError: null, separationExport: { status: "idle" } }))
+    post({ type: "CONVERT_RGB_TO_CMYK", documentId: document.documentId, requestId, profile },
+      profile?.kind === "file" ? [profile.bytes] : [])
+  }, [clearExport, nextRequestId, post, state.convertingColors, state.document])
 
   const closeDocument = useCallback(() => {
     loadTokenRef.current += 1
@@ -539,5 +586,6 @@ export function usePdfWorker() {
     extractVectorPaths,
     closeDocument,
     exportSeparations,
+    convertColors,
   }
 }

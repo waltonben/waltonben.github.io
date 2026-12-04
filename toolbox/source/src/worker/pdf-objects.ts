@@ -42,6 +42,7 @@ export function readNumbers(object: mupdf.PDFObject, length: number) {
 export function walkPdfObjects(
   root: mupdf.PDFObject,
   visit: (object: mupdf.PDFObject) => void,
+  skipKeys: ReadonlySet<string> = new Set(),
 ) {
   const seen = new Set<number>()
   const walk = (object: mupdf.PDFObject, depth: number) => {
@@ -53,9 +54,9 @@ export function walkPdfObjects(
     if (depth > 256) throw new Error("This PDF has a resource tree too complex to edit.")
     if (!object.isArray() && !object.isDictionary()) return
     visit(object)
-    object.forEach((child) => {
+    object.forEach((child, key) => {
       try {
-        walk(child, depth + 1)
+        if (typeof key !== "string" || !skipKeys.has(key)) walk(child, depth + 1)
       } finally {
         child.destroy()
       }

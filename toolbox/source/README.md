@@ -59,6 +59,11 @@ The current named-ink analysis covers vector paths, text, and image masks. Some 
 - An edit to the page boxes saves only the MediaBox and TrimBox. By default the media extends 3 mm past the trim. **Add crop marks** places eight vector strokes outside the bleed area and extends the media to fit. Detected **Original crop marks** can be switched off independently.
 - **Fix bleed** reveals existing off-page artwork and can widen page-sized rectangular clips, including artboard clips repeated across Illustrator groups, and directly placed page-sized forms. Inspect each page in the preview for any remaining gaps. Without a fitted outline, Fix bleed uses each page’s existing trim or visible page size.
 - The solid trim and dashed 3 mm bleed guides are preview overlays.
+- New marks are overprinted at full tint on the job’s retained process and spot inks with visible artwork. Technical inks are excluded. Jobs without a retained printing ink keep the 3 mm media margin.
+
+### Convert RGB artwork to CMYK
+
+In **Colour profile**, select **Convert RGB to CMYK**. The Toolbox uses a CMYK ICC profile embedded in the output intent, or an ICC file you choose. It converts supported RGB vectors, text and images while preserving existing process and named spot inks. Review the updated separation list before export. **Undo CMYK conversion** restores the original colour data. RGB gradients, some transparency and unsupported image encodings can block conversion.
 
 ## Export without a separation
 

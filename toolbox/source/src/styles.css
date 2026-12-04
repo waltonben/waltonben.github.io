@@ -964,6 +964,14 @@ button {
   margin-left: 21px;
 }
 
+.cmyk-conversion {
+  margin-top: 12px;
+}
+
+.cmyk-conversion__note {
+  margin-block: 6px 0;
+}
+
 .trim-controls {
   margin-top: 14px;
   border-top: 1px solid #e4ebed;

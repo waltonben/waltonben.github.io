@@ -16,6 +16,7 @@ import {
   type WorkerResponse,
 } from "./messages"
 import { exportWithoutSeparations } from "./separation-export"
+import { convertRgbPdf } from "./rgb-conversion"
 import { hasNonzeroOverprint, renderProcessOverprint } from "./process-proof"
 import { preflightPdf } from "./preflight"
 import { calculateInkCoverage } from "./coverage"
@@ -41,6 +42,9 @@ const SAMPLE_DPI = 144
 let activeDocument: mupdf.Document | null = null
 let activeDocumentId: string | null = null
 let activeSourceFile: File | null = null
+let originalSourceFile: File | null = null
+let activeCmykProfile: string | null = null
+let newestConversionId = 0
 let activePreflight: DocumentPreflight | null = null
 let newestRenderId = 0
 let removalPreview: {
@@ -79,18 +83,25 @@ function clearRemovalPreview() {
   removalPreview = null
 }
 
-function closeActiveDocument() {
+function clearProofCaches() {
   clearRemovalPreview()
   sampleCache?.pixmap.destroy()
   sampleCache = null
   destroySeparationPreviewCache(separationPreviewCache)
   separationPreviewCache = null
   separationPreviewDocument = null
+}
+
+function closeActiveDocument() {
+  clearProofCaches()
   activePreflight = null
   activeDocument?.destroy()
   activeDocument = null
   activeDocumentId = null
   activeSourceFile = null
+  originalSourceFile = null
+  activeCmykProfile = null
+  newestConversionId = 0
 }
 
 function toMillimetres(points: number) {
@@ -109,17 +120,6 @@ function pageEditGuides(page: mupdf.Page, pageToPdf: mupdf.Matrix) {
   const amount = BLEED_POINTS * Math.hypot(pageToPdf[0], pageToPdf[1])
   const bleed: mupdf.Rect = [trim[0] - amount, trim[1] - amount, trim[2] + amount, trim[3] + amount]
   return { trim, bleed }
-}
-
-function cropMarkInks(pageIndex: number) {
-  const spots = activePreflight?.spotColors.filter(({ role, status, pages }) =>
-    role === "ink" && status === "used" && pages.includes(pageIndex + 1)) ?? []
-  const process = ["Black", "Cyan", "Magenta", "Yellow"]
-  const artworkProcess = activePreflight?.colorSpaces.some(({ type, pages }) =>
-    (type === "CMYK" || type === "Gray") && pages.includes(pageIndex + 1))
-    ? process
-    : []
-  return [...new Set([...artworkProcess, ...spots.map(({ name }) => name), ...process])]
 }
 
 function declaredPageBoxes(page: mupdf.Page) {
@@ -331,7 +331,7 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
         clearRemovalPreview()
         const removesProcess = selected.some(({ kind }) => kind === "process")
         try {
-          const editedPdf = exportWithoutSeparations(input, selected, request.pageEdits, cropMarkInks)
+          const editedPdf = exportWithoutSeparations(input, selected, request.pageEdits)
           const document = new mupdf.PDFDocument(editedPdf)
           removalPreview = { key: removalKey, document, processProof: null, exportError: null }
           const processOnly = activePreflight && !activePreflight.spotColors.some((ink) => ink.status === "used")
@@ -340,8 +340,9 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
           if (!removesProcess || !activePreflight) throw error
           clearRemovalPreview()
           const pageRemovals = selected.filter(({ kind }) => kind === "crop-marks")
-          const document = pageRemovals.length || changesPageBoxes(request.pageEdits)
-            ? new mupdf.PDFDocument(exportWithoutSeparations(input, pageRemovals, request.pageEdits, cropMarkInks))
+          const previewEdits = request.pageEdits && { ...request.pageEdits, cropMarks: false }
+          const document = pageRemovals.length || changesPageBoxes(previewEdits)
+            ? new mupdf.PDFDocument(exportWithoutSeparations(input, pageRemovals, previewEdits))
             : null
           const exportError = error instanceof Error ? error.message : "The selected inks could not be removed from the PDF."
           removalPreview = { key: removalKey, document, processProof: null, exportError }
@@ -470,8 +471,8 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
       zoom,
       rotation,
       renderScale,
-      separationPreview: Boolean(removalKey) || filteredProof,
-      removalKey,
+      separationPreview: Boolean(removalKey || activeCmykProfile) || filteredProof,
+      removalKey: editedProofKey(selected, request.pageEdits, activeCmykProfile),
       exportError,
       pdfToView,
       proofBoxes,
@@ -492,6 +493,51 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
   } finally {
     pixmap?.destroy()
     page?.destroy()
+  }
+}
+
+async function convertColors(request: Extract<WorkerRequest, { type: "CONVERT_RGB_TO_CMYK" }>) {
+  const source = originalSourceFile ?? activeSourceFile
+  const isCurrent = () => activeDocumentId === request.documentId && newestConversionId === request.requestId
+  if (!source || !isCurrent()) return
+  let working: mupdf.PDFDocument | null = null
+  try {
+    const input = await source.arrayBuffer()
+    if (!isCurrent()) return
+    working = new mupdf.PDFDocument(input)
+    let output = source
+    let name: string | null = null
+    if (request.profile) {
+      name = convertRgbPdf(working, request.profile)
+    }
+    const preflight = preflightPdf(request.documentId, working, () => {},
+      request.profile ? working.countPages() : undefined)
+    if (request.profile) {
+      const rgbLeft = preflight.colorSpaces.some(({ type }) => type === "RGB" || type === "BGR")
+      if (rgbLeft) throw new Error("RGB artwork remains in this file. Its transparency, images or colour resources need a different conversion workflow.")
+      const buffer = working.saveToBuffer("garbage=1,compress")
+      try {
+        output = new File([new Uint8Array(buffer.asUint8Array())], source.name, { type: "application/pdf" })
+      } finally {
+        buffer.destroy()
+      }
+    }
+    clearProofCaches()
+    newestRenderId = 0
+    activeDocument?.destroy()
+    activeDocument = working
+    working = null
+    activeSourceFile = output
+    originalSourceFile = request.profile ? source : null
+    activeCmykProfile = name
+    activePreflight = preflight
+    post({ type: "COLORS_CONVERTED", requestId: request.requestId, profileName: name, preflight })
+  } catch (error) {
+    if (!isCurrent()) return
+    post(errorResponse(error instanceof Error ? error.message : "The RGB artwork could not be converted.",
+      "conversion", "UNKNOWN", request.requestId))
+  } finally {
+    working?.destroy()
   }
 }
 
@@ -709,8 +755,10 @@ async function exportSeparation(request: Extract<WorkerRequest, { type: "EXPORT_
 
   try {
     const input = await source.arrayBuffer()
-    if (activeDocumentId !== request.documentId) return
-    const bytes = exportWithoutSeparations(input, request.plates, request.pageEdits, cropMarkInks)
+    if (activeDocumentId !== request.documentId || activeSourceFile !== source) return
+    const bytes = activeCmykProfile && !request.plates.length && !changesPageBoxes(request.pageEdits)
+      ? input
+      : exportWithoutSeparations(input, request.plates, request.pageEdits)
     post({
       type: "SEPARATION_EXPORTED",
       requestId: request.requestId,
@@ -744,6 +792,10 @@ self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
       break
     case "CALCULATE_INK_COVERAGE":
       inspectCoverage(request)
+      break
+    case "CONVERT_RGB_TO_CMYK":
+      newestConversionId = request.requestId
+      void convertColors(request)
       break
     case "SAMPLE_COLOR":
       sampleColor(request)
