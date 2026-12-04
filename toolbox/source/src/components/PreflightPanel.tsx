@@ -3,9 +3,7 @@ import type {
   DocumentPreflight,
   InkCoverageReport,
   SeparationExportSelection,
-  SeparationExportStatus,
 } from "../worker/messages"
-import { SeparationExport } from "./SeparationExport"
 
 type PreflightPanelProps = {
   status: "idle" | "running" | "ready" | "error"
@@ -15,18 +13,15 @@ type PreflightPanelProps = {
   coverageStatus: "idle" | "loading" | "ready" | "error"
   coverage: InkCoverageReport | null
   coverageError: string | null
-  hiddenSeparations: string[]
-  separationPreviewActive: boolean
-  overprintSimulation: boolean
-  onToggleSeparation: (name: string) => void
-  onIsolateSeparation: (name: string) => void
-  onShowAllSeparations: () => void
-  separationExport: SeparationExportStatus
+  processPlates: string[]
   removalPlates: SeparationExportSelection[]
-  removalPreviewReady: boolean
-  onChangeRemovalPlates: (plates: SeparationExportSelection[]) => void
-  onExportSeparations: (plates: SeparationExportSelection[]) => void
-  onToggleOverprint: () => void
+  soloPlate: string | null
+  exporting: boolean
+  proofPreviewActive: boolean
+  onToggleSeparation: (plate: SeparationExportSelection) => void
+  onIsolateSeparation: (name: string) => void
+  onExitSolo: () => void
+  onShowAllSeparations: () => void
   sampleStatus: "idle" | "loading" | "ready" | "error"
   sample: ColorSample | null
   sampleError: string | null
@@ -55,18 +50,15 @@ export function PreflightPanel({
   coverageStatus,
   coverage,
   coverageError,
-  hiddenSeparations,
-  separationPreviewActive,
-  overprintSimulation,
+  processPlates,
+  removalPlates,
+  soloPlate,
+  exporting,
+  proofPreviewActive,
   onToggleSeparation,
   onIsolateSeparation,
+  onExitSolo,
   onShowAllSeparations,
-  separationExport,
-  removalPlates,
-  removalPreviewReady,
-  onChangeRemovalPlates,
-  onExportSeparations,
-  onToggleOverprint,
   sampleStatus,
   sample,
   sampleError,
@@ -98,16 +90,22 @@ export function PreflightPanel({
   }
 
   const primaryIntent = preflight.outputIntents[0]
-  const hiddenSeparationNames = new Set(hiddenSeparations)
-  const removalPreview = removalPlates.length > 0
+  const removedInks = new Set(removalPlates.filter(({ kind }) => kind !== "crop-marks").map(({ name }) => name))
+  const cropMarksRemoved = removalPlates.some(({ kind }) => kind === "crop-marks")
   const coverageByName = new Map(coverage?.channels.map((channel) => [channel.name, channel]))
-  const hasVisibleCoverage = (name: string) =>
-    coverageStatus !== "ready" ||
-    !coverage ||
-    coverageByName.get(name)?.coveragePercent !== 0
-  const displayedProcessColors = preflight.processColors.filter(hasVisibleCoverage)
-  const displayedSpotColors = preflight.spotColors.filter((spot) => hasVisibleCoverage(spot.name))
-  const visibleHiddenSeparationCount = hiddenSeparations.filter(hasVisibleCoverage).length
+  const spotPlates = preflight.spotColors.filter(({ status }) => status === "used")
+  const plates = [
+    ...processPlates.map((name) => ({
+      name, kind: "process" as const, role: "Process", className: processClass(name),
+      previewColor: undefined, alternateSpace: undefined, symbol: "",
+    })),
+    ...spotPlates.map(({ name, role, previewColor, alternateSpace }) => ({
+      name, kind: "spot" as const, role, className: "ink-swatch ink-swatch--spot",
+      previewColor: role === "ink" ? previewColor : undefined,
+      alternateSpace,
+      symbol: role === "ink" && previewColor ? "" : name.slice(0, 1).toUpperCase(),
+    })),
+  ]
   const coverageMeta = (name: string, type: string) => {
     const channel = coverageByName.get(name)
     const value = channel ? `${valueFormatter.format(channel.coveragePercent)}%` : "—"
@@ -167,142 +165,94 @@ export function PreflightPanel({
           </span>
         </div>
         <div className="separation-toolbar">
-          <span>
-            {separationPreviewActive
-              ? `${visibleHiddenSeparationCount} hidden`
-              : "All inks visible"}
-          </span>
-          <button
-            type="button"
-            disabled={!separationPreviewActive || removalPreview}
-            onClick={onShowAllSeparations}
-          >
-            Show all
-          </button>
+          {soloPlate ? (
+            <>
+              <span title={soloPlate}>Solo · {soloPlate}</span>
+              <button type="button" onClick={onExitSolo}>Exit Solo</button>
+            </>
+          ) : (
+            <>
+              <span>{removedInks.size ? removedInks.size + " off" : "All inks on"}</span>
+              <button type="button" disabled={removedInks.size === 0 || exporting} onClick={onShowAllSeparations}>
+                Show all
+              </button>
+            </>
+          )}
         </div>
-        <button
-          className={`overprint-toggle ${overprintSimulation ? "overprint-toggle--active" : ""}`}
-          type="button"
-          role="switch"
-          aria-checked={overprintSimulation}
-          disabled={removalPreview}
-          onClick={onToggleOverprint}
-        >
-          <span className="overprint-toggle__track" aria-hidden="true">
-            <span />
-          </span>
-          <span>
-            <strong>Overprint simulation</strong>
-            <small>{overprintSimulation ? "On" : "Off"} · independent of ink visibility</small>
-          </span>
-        </button>
-        <div className="ink-list">
-          {displayedProcessColors.map((name) => {
-            const isVisible = !hiddenSeparationNames.has(name)
-            return (
-              <div className={`ink-row ${isVisible ? "" : "ink-row--hidden"}`} key={name}>
-                <button
-                  className={processClass(name)}
-                  type="button"
-                  aria-label={`${isVisible ? "Hide" : "Show"} ${name} separation`}
-                  aria-pressed={isVisible}
-                  disabled={removalPreview}
-                  onClick={() => onToggleSeparation(name)}
-                />
-                <span>{name}</span>
-                <button
-                  className="ink-row__solo"
-                  type="button"
-                  disabled={removalPreview}
-                  aria-label={`Isolate ${name} separation`}
-                  onClick={() => onIsolateSeparation(name)}
-                >
-                  Solo
-                </button>
-                {coverageMeta(name, "Process")}
-              </div>
-            )
-          })}
-          {displayedSpotColors.map((spot) => {
-            const isVisible = !hiddenSeparationNames.has(spot.name)
-            return (
-              <div
-                className={`ink-row ${isVisible ? "" : "ink-row--hidden"}`}
-                key={spot.name}
-              >
-                <button
-                  className="ink-swatch ink-swatch--spot"
-                  style={spot.role === "ink" ? spotSwatchStyle(spot.previewColor) : undefined}
-                  type="button"
-                  aria-label={`${isVisible ? "Hide" : "Show"} ${spot.name} separation`}
-                  aria-pressed={isVisible}
-                  disabled={removalPreview}
-                  onClick={() => onToggleSeparation(spot.name)}
-                >
-                  {spot.role === "ink" && spot.previewColor
-                    ? ""
-                    : spot.name.slice(0, 1).toUpperCase()}
-                </button>
-                <span title={spot.alternateSpace ? `Alternate: ${spot.alternateSpace}` : undefined}>
-                  {spot.name}
-                </span>
-                <button
-                  className="ink-row__solo"
-                  type="button"
-                  disabled={removalPreview}
-                  aria-label={`Isolate ${spot.name} separation`}
-                  onClick={() => onIsolateSeparation(spot.name)}
-                >
-                  Solo
-                </button>
-                {coverageMeta(
-                  spot.name,
-                  spot.status === "used" ? spot.role : "Declared",
-                )}
-              </div>
-            )
-          })}
-        </div>
+        {plates.length > 0 && (
+          <div className="ink-list">
+            {plates.map(({ name, kind, role, className, previewColor, alternateSpace, symbol }) => {
+              const enabled = !removedInks.has(name)
+              const dimmed = soloPlate ? soloPlate !== name : !enabled
+              return (
+                <div className={dimmed ? "ink-row ink-row--hidden" : "ink-row"} key={kind + ":" + name}>
+                  <button
+                    className={className}
+                    style={spotSwatchStyle(previewColor)}
+                    type="button"
+                    aria-label={name + " separation"}
+                    aria-pressed={enabled}
+                    title={enabled ? "Switch off " + name : "Switch on " + name}
+                    disabled={Boolean(soloPlate) || exporting}
+                    onClick={() => onToggleSeparation({ name, kind })}
+                  >
+                    {symbol}
+                  </button>
+                  <span title={alternateSpace ? "Alternate colour space: " + alternateSpace : undefined}>{name}</span>
+                  <button
+                    className="ink-row__solo"
+                    type="button"
+                    disabled={exporting}
+                    aria-label={soloPlate === name ? "Exit Solo for " + name : "Solo " + name}
+                    aria-pressed={soloPlate === name}
+                    onClick={() => onIsolateSeparation(name)}
+                  >
+                    Solo
+                  </button>
+                  {coverageMeta(name, role)}
+                </div>
+              )
+            })}
+          </div>
+        )}
         {coverageStatus === "error" && coverageError && (
           <p className="inline-error coverage-error">{coverageError}</p>
         )}
-        {!removalPreview && (separationPreviewActive || overprintSimulation) && (
-          <p className="separation-preview-note">
-            {overprintSimulation
-              ? "Overprint simulation is enabled for this proof preview."
-              : "Filtered plate preview. Overprint simulation remains off."}
-          </p>
-        )}
-        <SeparationExport
-          preflight={preflight}
-          coverage={coverage}
-          coveragePending={coverageStatus === "idle" || coverageStatus === "loading"}
-          selection={removalPlates}
-          previewReady={removalPreviewReady}
-          result={separationExport}
-          onChangeSelection={onChangeRemovalPlates}
-          onExport={onExportSeparations}
-        />
       </div>
+
+      {preflight.cropMarks && (
+        <div className="sidebar__section">
+          <span className="section-label">Printer’s marks</span>
+          <label className="printer-mark">
+            <input
+              type="checkbox"
+              checked={!cropMarksRemoved}
+              disabled={Boolean(soloPlate) || exporting}
+              onChange={() => onToggleSeparation({ name: "Crop marks", kind: "crop-marks" })}
+            />
+            Crop marks
+          </label>
+        </div>
+      )}
 
       <div className="sidebar__section">
         <span className="section-label">Pixel breakdown</span>
-        {separationPreviewActive || overprintSimulation ? (
+        {proofPreviewActive ? (
           <p className="helper-copy">
-            Show all inks and turn off overprint simulation to sample the native composite.
+            Return to the original artwork to sample its channel values.
           </p>
         ) : sampleStatus === "idle" ? (
           <p className="helper-copy">Click the artwork to inspect its rendered channel values.</p>
         ) : null}
-        {!separationPreviewActive && !overprintSimulation && sampleStatus === "loading" && (
+        {!proofPreviewActive && sampleStatus === "loading" && (
           <div className="sample-loading">
             <span className="spinner" /> Calculating channels…
           </div>
         )}
-        {!separationPreviewActive && !overprintSimulation && sampleStatus === "error" && (
+        {!proofPreviewActive && sampleStatus === "error" && (
           <p className="inline-error">{sampleError}</p>
         )}
-        {!separationPreviewActive && !overprintSimulation && sample && sampleStatus !== "loading" && (
+        {!proofPreviewActive && sample && sampleStatus !== "loading" && (
           <div className="sample-result">
             <div className="sample-coordinates">
               X {valueFormatter.format(sample.xMillimetres)} mm · Y{" "}

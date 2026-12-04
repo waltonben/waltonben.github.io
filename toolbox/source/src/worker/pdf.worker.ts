@@ -13,6 +13,7 @@ import {
   type WorkerResponse,
 } from "./messages"
 import { exportWithoutSeparations } from "./separation-export"
+import { hasNonzeroOverprint, renderProcessOverprint } from "./process-proof"
 import { preflightPdf } from "./preflight"
 import { calculateInkCoverage } from "./coverage"
 import { extractVectorPaths as extractVectorGeometry } from "./vector-paths"
@@ -39,7 +40,11 @@ let activeDocumentId: string | null = null
 let activeSourceFile: File | null = null
 let activePreflight: DocumentPreflight | null = null
 let newestRenderId = 0
-let removalPreview: { key: string; document: mupdf.PDFDocument } | null = null
+let removalPreview: {
+  key: string
+  document: mupdf.PDFDocument
+  processProof: ArrayBuffer | null
+} | null = null
 let separationPreviewCache: SeparationPreviewCache | null = null
 let sampleCache:
   | {
@@ -301,7 +306,12 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
         if (!isCurrent()) return
         clearRemovalPreview()
         const editedPdf = exportWithoutSeparations(input, selected)
-        removalPreview = { key: removalKey, document: new mupdf.PDFDocument(editedPdf) }
+        const document = new mupdf.PDFDocument(editedPdf)
+        removalPreview = { key: removalKey, document, processProof: null }
+        const processOnly = activePreflight && !activePreflight.spotColors.some((ink) => ink.status === "used")
+        if (processOnly && selected.some(({ kind }) => kind === "process") && hasNonzeroOverprint(document)) {
+          removalPreview.processProof = editedPdf
+        }
       }
       previewDocument = removalPreview.document
     } else {
@@ -375,6 +385,14 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
         activePreflight,
         request.hiddenSeparations,
         request.overprintSimulation,
+      )
+    } else if (removalKey && removalPreview?.processProof) {
+      pixmap = renderProcessOverprint(
+        removalPreview.processProof,
+        page,
+        request.pageIndex,
+        renderMatrix,
+        selected.filter(({ kind }) => kind === "process").map(({ name }) => name),
       )
     } else {
       pixmap = page.toPixmap(

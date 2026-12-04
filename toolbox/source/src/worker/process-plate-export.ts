@@ -3,9 +3,39 @@ import { nameAt, walkPdfObjects } from "./pdf-objects"
 import { applyContentEdits, contentTokens, editPages, pdfName, readContent, type Edit, type Token } from "./pdf-content"
 
 type ColourSpace = "CMYK" | "Gray" | "Spot"
+type Colour = { space: ColourSpace | null; noInk: boolean }
+type PaintState = {
+  fill: Colour
+  stroke: Colour
+  overprintFill: boolean
+  overprintStroke: boolean
+  overprintMode: number
+  textMode: number
+}
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
 const PROCESS_NAMES = new Set(["Cyan", "Magenta", "Yellow", "Black", "All"])
+const TEXT_MODE_FLAGS = [1, 2, 3, 0, 5, 6, 7, 4]
+
+function readOverprint(resources: mupdf.PDFObject, name: string, state: PaintState) {
+  if (!resources.isDictionary()) return
+  const graphics = resources.get("ExtGState", name)
+  if (graphics.isNull()) return
+  const stroke = graphics.get("OP")
+  const fill = graphics.get("op")
+  const mode = graphics.get("OPM")
+  try {
+    if (stroke.isBoolean()) state.overprintStroke = stroke.asBoolean()
+    if (fill.isBoolean()) state.overprintFill = fill.asBoolean()
+    else if (stroke.isBoolean()) state.overprintFill = stroke.asBoolean()
+    if (mode.isNumber()) state.overprintMode = mode.asNumber()
+  } finally {
+    mode.destroy()
+    fill.destroy()
+    stroke.destroy()
+    graphics.destroy()
+  }
+}
 
 function unsupported(reason: string): never {
   throw new Error("This process plate cannot be removed safely. " + reason)
@@ -31,19 +61,39 @@ function readSpace(
 
 function updateContent(bytes: Uint8Array, resources: mupdf.PDFObject, channel: number, page: boolean) {
   const edits: Edit[] = []
-  const stack: [ColourSpace | null, ColourSpace | null][] = []
+  const stack: PaintState[] = []
   const operands: Token[] = []
-  let spaces: [ColourSpace | null, ColourSpace | null] = page ? ["Gray", "Gray"] : [null, null]
-  const replaceChannel = (space: ColourSpace) => {
-    if (space === "Spot") return
+  const initial: Colour = { space: page ? "Gray" : null, noInk: false }
+  let state: PaintState = {
+    fill: initial, stroke: initial, overprintFill: false, overprintStroke: false,
+    overprintMode: 0, textMode: page ? 0 : -1,
+  }
+
+  const replaceChannel = (space: ColourSpace): Colour => {
+    const unchanged = { space, noInk: false }
+    if (space === "Spot") return unchanged
     const count = space === "CMYK" ? 4 : 1
     if (operands.length !== count || operands.some(({ value }) => !NUMBER.test(value))) {
       return unsupported("A colour operator uses unexpected operands.")
     }
-    if (space === "Gray" && channel !== 3) return
+    if (space === "Gray" && channel !== 3) return unchanged
     const token = operands[space === "Gray" ? 0 : channel]
     const replacement = space === "Gray" ? "1" : "0"
     if (Number(token.value) !== Number(replacement)) edits.push({ ...token, replacement })
+    return {
+      space,
+      noInk: space === "CMYK" && operands.every((value, index) => index === channel || Number(value.value) === 0),
+    }
+  }
+
+  // In mode 1 an overprinting DeviceCMYK object with zero ink paints no plate.
+  // Leave knockout paths in the PDF so their white shape still covers the backdrop.
+  const omitPaint = (part: "fill" | "stroke") => state.overprintMode === 1
+    && (part === "fill" ? state.overprintFill : state.overprintStroke)
+    && state[part].noInk
+
+  const replacePaint = (token: Token, replacement: string) => {
+    if (token.value !== replacement) edits.push({ ...token, replacement })
   }
 
   // The initial PDF fill and stroke are black in DeviceGray.
@@ -57,11 +107,54 @@ function updateContent(bytes: Uint8Array, resources: mupdf.PDFObject, channel: n
     }
     switch (op) {
       case "q":
-        stack.push([...spaces])
+        stack.push({ ...state })
         break
       case "Q":
-        spaces = stack.pop() ?? spaces
+        state = stack.pop() ?? state
         break
+      case "gs":
+        readOverprint(resources, pdfName(operands.at(-1)?.value ?? ""), state)
+        break
+      case "Tr": {
+        const mode = Number(operands.at(-1)?.value)
+        if (!Number.isInteger(mode) || mode < 0 || mode > 7) return unsupported("A text rendering mode is invalid.")
+        state.textMode = mode
+        break
+      }
+      case "f":
+      case "F":
+      case "f*":
+        if (omitPaint("fill")) replacePaint(token, "n")
+        break
+      case "S":
+      case "s":
+        if (omitPaint("stroke")) replacePaint(token, "n")
+        break
+      case "B":
+      case "B*":
+      case "b":
+      case "b*": {
+        const fill = omitPaint("fill")
+        const stroke = omitPaint("stroke")
+        if (fill && stroke) replacePaint(token, "n")
+        else if (fill) replacePaint(token, op.startsWith("b") ? "s" : "S")
+        else if (stroke) replacePaint(token, op.endsWith("*") ? "f*" : "f")
+        break
+      }
+      case "Tj":
+      case "TJ":
+      case "'":
+      case '"': {
+        if (state.textMode < 0) break
+        const flags = TEXT_MODE_FLAGS[state.textMode]
+        const omit = (omitPaint("fill") ? 1 : 0) | (omitPaint("stroke") ? 2 : 0)
+        const mode = TEXT_MODE_FLAGS.indexOf(flags & ~omit)
+        if (mode === state.textMode) break
+        const start = operands[0]?.start ?? token.start
+        edits.push({ start, end: start, replacement: " " + mode + " Tr " })
+        edits.push({ start: token.end, end: token.end, replacement: " " + state.textMode + " Tr " })
+        break
+      }
       case "BI":
         unsupported("Inline images require a separate image editor.")
         break
@@ -75,15 +168,16 @@ function updateContent(bytes: Uint8Array, resources: mupdf.PDFObject, channel: n
       case "g":
       case "G": {
         const space = op.toLowerCase() === "k" ? "CMYK" : "Gray"
-        spaces[op === op.toUpperCase() ? 1 : 0] = space
-        replaceChannel(space)
+        const part = op === op.toUpperCase() ? "stroke" : "fill"
+        state[part] = replaceChannel(space)
         break
       }
       case "cs":
       case "CS": {
         const name = operands.at(-1)?.value ?? ""
         const space = readSpace(pdfName(name), resources)
-        spaces[op === "CS" ? 1 : 0] = space
+        const part = op === "CS" ? "stroke" : "fill"
+        state[part] = { space, noInk: space === "CMYK" && channel === 3 }
         if (channel === 3 && space !== "Spot") {
           const values = space === "CMYK" ? "0 0 0 0" : "1"
           edits.push({
@@ -98,9 +192,10 @@ function updateContent(bytes: Uint8Array, resources: mupdf.PDFObject, channel: n
       case "scn":
       case "SC":
       case "SCN": {
-        const space = spaces[op === op.toUpperCase() ? 1 : 0]
+        const part = op === op.toUpperCase() ? "stroke" : "fill"
+        const { space } = state[part]
         if (!space) return unsupported("A form uses an inherited colour space.")
-        replaceChannel(space)
+        state[part] = replaceChannel(space)
         break
       }
     }

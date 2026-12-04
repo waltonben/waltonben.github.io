@@ -92,6 +92,8 @@ function App() {
     exportSeparations,
   } = usePdfWorker()
   const canvasViewportRef = useRef<HTMLDivElement>(null)
+  const downloadLinkRef = useRef<HTMLAnchorElement>(null)
+  const downloadedUrlRef = useRef<string | null>(null)
   const panRef = useRef<{
     pointerId: number
     clientX: number
@@ -105,42 +107,37 @@ function App() {
   const [isSpacePressed, setIsSpacePressed] = useState(false)
   const [isPanning, setIsPanning] = useState(false)
   const [sampleMarker, setSampleMarker] = useState<{ x: number; y: number } | null>(null)
-  const [hiddenSeparations, setHiddenSeparations] = useState<string[]>([])
+  const [soloPlate, setSoloPlate] = useState<string | null>(null)
   const [removalPlates, setRemovalPlates] = useState<SeparationExportSelection[]>([])
-  const [overprintSimulation, setOverprintSimulation] = useState(false)
   const [measureActive, setMeasureActive] = useState(false)
   const [selectedMeasureInk, setSelectedMeasureInk] = useState("")
   const [measurement, setMeasurement] = useState<MeasurementSelection | null>(null)
   const [measurementResetToken, setMeasurementResetToken] = useState(0)
-  const zeroCoverageNames = useMemo(
-    () =>
-      coverageStatus === "ready" && coverage
-        ? new Set(
-            coverage.channels
-              .filter((channel) => channel.coveragePercent === 0)
-              .map((channel) => channel.name),
-          )
-        : null,
-    [coverage, coverageStatus],
-  )
-  const separationNames = useMemo(
-    () => [
-      ...(preflight?.processColors.filter((name) => !zeroCoverageNames?.has(name)) ?? []),
-      ...(preflight?.spotColors
-        .map((spot) => spot.name)
-        .filter((name) => !zeroCoverageNames?.has(name)) ?? []),
-    ],
-    [preflight, zeroCoverageNames],
-  )
+  const processPlates = useMemo(() => {
+    if (!preflight) return []
+    if (preflight.totalPages !== 1) return preflight.processColors
+    if (coverageStatus === "idle" || coverageStatus === "loading") return []
+    return preflight.processColors.filter((name) =>
+      coverage?.channels.find((channel) => channel.name === name)?.hasArtworkInk !== false,
+    )
+  }, [preflight, coverage, coverageStatus])
+  const soloHiddenSeparations = useMemo(() => {
+    if (!soloPlate || !preflight) return []
+    return [
+      ...preflight.processColors,
+      ...preflight.spotColors.filter(({ status }) => status === "used").map(({ name }) => name),
+    ].filter((name) => name !== soloPlate)
+  }, [preflight, soloPlate])
   const removalPreview = removalPlates.length > 0
-  const removalPreviewReady = status === "ready" && renderedPage?.removalKey === JSON.stringify(removalPlates)
-  const previewHiddenSeparations = useMemo(
-    () => removalPlates.length ? removalPlates.map(({ name }) => name) : hiddenSeparations,
-    [hiddenSeparations, removalPlates],
-  )
-  const separationPreviewActive = previewHiddenSeparations.length > 0
-  const measureVisible = measureActive && !removalPreview
-  const proofPreviewActive = separationPreviewActive || overprintSimulation
+  const canExport = !soloPlate && removalPreview && status === "ready"
+    && renderedPage?.removalKey === JSON.stringify(removalPlates)
+  const currentExport = separationExport.status !== "idle" && separationExport.plates === removalPlates
+    ? separationExport
+    : null
+  const exporting = separationExport.status === "working"
+  const downloadUrl = currentExport?.status === "ready" ? currentExport.url : null
+  const measureVisible = measureActive && !removalPreview && !soloPlate
+  const proofPreviewActive = removalPreview || Boolean(soloPlate)
   const measurableSeparationNames = useMemo(
     () =>
       preflight?.spotColors
@@ -188,15 +185,15 @@ function App() {
       zoom,
       rotation,
       window.devicePixelRatio || 1,
-      preflightStatus === "ready" ? previewHiddenSeparations : [],
-      preflightStatus === "ready" && overprintSimulation,
-      preflightStatus === "ready" ? removalPlates : [],
+      preflightStatus === "ready" ? soloHiddenSeparations : [],
+      preflightStatus === "ready" && Boolean(soloPlate),
+      preflightStatus === "ready" && !soloPlate ? removalPlates : [],
     )
   }, [
     document,
-    previewHiddenSeparations,
     removalPlates,
-    overprintSimulation,
+    soloHiddenSeparations,
+    soloPlate,
     preflightStatus,
     renderPage,
     viewportSize,
@@ -208,9 +205,8 @@ function App() {
     if (!document) return
     inspectDocument()
     setSampleMarker(null)
-    setHiddenSeparations([])
+    setSoloPlate(null)
     setRemovalPlates([])
-    setOverprintSimulation(false)
     setMeasureActive(false)
     setSelectedMeasureInk("")
     setMeasurement(null)
@@ -247,7 +243,13 @@ function App() {
 
   useEffect(() => {
     setSampleMarker(null)
-  }, [previewHiddenSeparations, overprintSimulation, rotation])
+  }, [removalPlates, soloPlate, rotation])
+
+  useEffect(() => {
+    if (!canExport || !downloadUrl || downloadedUrlRef.current === downloadUrl) return
+    downloadedUrlRef.current = downloadUrl
+    downloadLinkRef.current?.click()
+  }, [canExport, downloadUrl])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -346,20 +348,20 @@ function App() {
     setIsPanning(false)
   }, [])
 
-  const toggleSeparation = useCallback((name: string) => {
-    setHiddenSeparations((current) =>
-      current.includes(name) ? current.filter((item) => item !== name) : [...current, name],
+  const toggleSeparation = useCallback((plate: SeparationExportSelection) => {
+    const matches = (other: SeparationExportSelection) => other.name === plate.name && other.kind === plate.kind
+    setRemovalPlates((current) =>
+      current.some(matches) ? current.filter((item) => !matches(item)) : [...current, plate],
     )
   }, [])
 
-  const isolateSeparation = useCallback(
-    (name: string) => {
-      setHiddenSeparations(separationNames.filter((item) => item !== name))
-    },
-    [separationNames],
-  )
+  const isolateSeparation = useCallback((name: string) => {
+    setSoloPlate((current) => current === name ? null : name)
+  }, [])
 
-  const showAllSeparations = useCallback(() => setHiddenSeparations([]), [])
+  const showAllSeparations = useCallback(() => {
+    setRemovalPlates((current) => current.filter(({ kind }) => kind === "crop-marks"))
+  }, [])
 
   const toggleMeasure = useCallback(() => {
     setMeasureActive((current) => !current)
@@ -411,14 +413,34 @@ function App() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="HARLEQUIN PDF viewer home">
+        <a className="brand" href="/" aria-label="Harlequin PDF Toolbox home">
           <img className="brand__mark" src={harlequinLogo} alt="" />
           <span className="brand__name">HARLEQUIN</span>
           <span className="brand__separator" aria-hidden="true">/</span>
-          <span className="brand__tool">PDF viewer</span>
+          <span className="brand__tool">PDF Toolbox</span>
         </a>
         <div className="topbar__action">
           <DropZone compact disabled={isBusy} onFile={loadFile} />
+          {currentExport?.status === "ready" && canExport ? (
+            <a
+              className="topbar__export"
+              href={currentExport.url}
+              download={currentExport.fileName}
+              ref={downloadLinkRef}
+            >
+              Export PDF
+            </a>
+          ) : (
+            <button
+              className="topbar__export"
+              type="button"
+              disabled={!canExport || exporting}
+              title={soloPlate ? "Exit Solo to export the edited proof" : "Export the edited PDF"}
+              onClick={() => exportSeparations(removalPlates)}
+            >
+              {exporting ? "Exporting…" : "Export PDF"}
+            </button>
+          )}
         </div>
       </header>
 
@@ -486,18 +508,15 @@ function App() {
               coverageStatus={coverageStatus}
               coverage={coverage}
               coverageError={coverageError}
-              hiddenSeparations={previewHiddenSeparations}
-              separationPreviewActive={separationPreviewActive}
-              overprintSimulation={overprintSimulation && !removalPreview}
-              onToggleOverprint={() => setOverprintSimulation((current) => !current)}
+              processPlates={processPlates}
+              removalPlates={removalPlates}
+              soloPlate={soloPlate}
+              exporting={exporting}
+              proofPreviewActive={proofPreviewActive}
               onToggleSeparation={toggleSeparation}
               onIsolateSeparation={isolateSeparation}
+              onExitSolo={() => setSoloPlate(null)}
               onShowAllSeparations={showAllSeparations}
-              separationExport={separationExport}
-              removalPlates={removalPlates}
-              removalPreviewReady={removalPreviewReady}
-              onChangeRemovalPlates={setRemovalPlates}
-              onExportSeparations={exportSeparations}
               sampleStatus={sampleStatus}
               sample={sample}
               sampleError={sampleError}
@@ -566,7 +585,7 @@ function App() {
                     type="button"
                     aria-label="Toggle vector measurement tool"
                     aria-pressed={measureVisible}
-                    disabled={!selectedMeasurementGroup || removalPreview}
+                    disabled={!selectedMeasurementGroup || proofPreviewActive}
                     title={
                       vectorStatus === "loading"
                         ? "Extracting named-separation vector paths…"
@@ -584,7 +603,7 @@ function App() {
               <div className="workspace__status-group">
                 {proofPreviewActive && (
                   <span className="separation-preview-badge">
-                    {removalPreview ? "Removal preview" : separationPreviewActive ? "Filtered proof" : "Overprint proof"}
+                    {soloPlate ? "Solo preview" : "Export preview"}
                   </span>
                 )}
                 <span className={`render-status render-status--${status}`}>{statusText}</span>
@@ -723,6 +742,9 @@ function App() {
                 </div>
               )}
               {error && <div className="error-banner" role="alert">{error}</div>}
+              {currentExport?.status === "error" && (
+                <div className="error-banner" role="alert">{currentExport.message}</div>
+              )}
             </div>
           </div>
         </section>
