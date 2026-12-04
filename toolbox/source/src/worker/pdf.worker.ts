@@ -17,6 +17,7 @@ import {
 } from "./messages"
 import { exportWithoutSeparations } from "./separation-export"
 import { convertRgbPdf } from "./rgb-conversion"
+import { loadCoatedFogra39 } from "./cmyk-profile"
 import { hasNonzeroOverprint, renderProcessOverprint } from "./process-proof"
 import { preflightPdf } from "./preflight"
 import { calculateInkCoverage } from "./coverage"
@@ -502,17 +503,20 @@ async function convertColors(request: Extract<WorkerRequest, { type: "CONVERT_RG
   if (!source || !isCurrent()) return
   let working: mupdf.PDFDocument | null = null
   try {
-    const input = await source.arrayBuffer()
+    const [input, profile] = await Promise.all([
+      source.arrayBuffer(),
+      request.convert ? loadCoatedFogra39() : null,
+    ])
     if (!isCurrent()) return
     working = new mupdf.PDFDocument(input)
     let output = source
     let name: string | null = null
-    if (request.profile) {
-      name = convertRgbPdf(working, request.profile)
+    if (profile) {
+      name = convertRgbPdf(working, profile)
     }
     const preflight = preflightPdf(request.documentId, working, () => {},
-      request.profile ? working.countPages() : undefined)
-    if (request.profile) {
+      profile ? working.countPages() : undefined)
+    if (profile) {
       const rgbLeft = preflight.colorSpaces.some(({ type }) => type === "RGB" || type === "BGR")
       if (rgbLeft) throw new Error("RGB artwork remains in this file. Its transparency, images or colour resources need a different conversion workflow.")
       const buffer = working.saveToBuffer("garbage=1,compress")
@@ -528,7 +532,7 @@ async function convertColors(request: Extract<WorkerRequest, { type: "CONVERT_RG
     activeDocument = working
     working = null
     activeSourceFile = output
-    originalSourceFile = request.profile ? source : null
+    originalSourceFile = profile ? source : null
     activeCmykProfile = name
     activePreflight = preflight
     post({ type: "COLORS_CONVERTED", requestId: request.requestId, profileName: name, preflight })

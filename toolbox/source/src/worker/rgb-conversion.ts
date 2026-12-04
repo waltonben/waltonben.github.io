@@ -1,7 +1,7 @@
 import * as mupdf from "mupdf"
 import { applyContentEdits, contentTokens, editPages, pdfName, readContent, type Edit, type Token } from "./pdf-content"
 import { nameAt, walkPdfObjects } from "./pdf-objects"
-import type { CmykProfile } from "./messages"
+import { COATED_FOGRA39_NAME } from "./cmyk-profile"
 
 const SKIP = new Set(["PieceInfo", "Metadata", "Thumb", "OutputIntents"])
 const NUMBER = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/
@@ -15,7 +15,7 @@ function unsupported(message: string): never {
 function validateProfile(bytes: Uint8Array, space: "CMYK" | "RGB ") {
   const ascii = (offset: number) => String.fromCharCode(...bytes.subarray(offset, offset + 4))
   if (bytes.length < 128 || ascii(36) !== "acsp" || ascii(16) !== space) {
-    throw new Error(space === "CMYK" ? "Choose a valid CMYK ICC profile." : "An embedded RGB profile is invalid.")
+    throw new Error(space === "CMYK" ? "The Coated FOGRA39 profile is invalid." : "An embedded RGB profile is invalid.")
   }
 }
 
@@ -180,47 +180,6 @@ function convertImage(
   }
 }
 
-function destination(trailer: mupdf.PDFObject, selection: CmykProfile) {
-  if (selection.kind === "file") {
-    const bytes = new Uint8Array(selection.bytes)
-    validateProfile(bytes, "CMYK")
-    return { bytes, name: selection.name.replace(/\.(icc|icm)$/i, "").trim() || "CMYK profile" }
-  }
-  const intents = trailer.get("Root", "OutputIntents")
-  try {
-    for (let index = 0; index < intents.length; index += 1) {
-      const entry = intents.get(index)
-      const stream = entry.get("DestOutputProfile")
-      try {
-        if (!stream.isStream()) continue
-        const raw = stream.readStream()
-        try {
-          const bytes = new Uint8Array(raw.asUint8Array())
-          try {
-            validateProfile(bytes, "CMYK")
-          } catch {
-            continue
-          }
-          const label = entry.get("OutputConditionIdentifier")
-          try {
-            return { bytes, name: label.isString() ? label.asString() : "Embedded CMYK profile" }
-          } finally {
-            label.destroy()
-          }
-        } finally {
-          raw.destroy()
-        }
-      } finally {
-        stream.destroy()
-        entry.destroy()
-      }
-    }
-  } finally {
-    intents.destroy()
-  }
-  throw new Error("This PDF has no embedded CMYK output profile. Choose your press ICC profile.")
-}
-
 function setOutputIntent(document: mupdf.PDFDocument, trailer: mupdf.PDFObject, bytes: Uint8Array, label: string) {
   const profile = document.addStream(bytes, { N: 4, Alternate: "DeviceCMYK" })
   const identifier = document.newString(label)
@@ -237,7 +196,7 @@ function setOutputIntent(document: mupdf.PDFDocument, trailer: mupdf.PDFObject, 
   }
 }
 
-export function convertRgbPdf(document: mupdf.PDFDocument, selection: CmykProfile) {
+export function convertRgbPdf(document: mupdf.PDFDocument, profile: Uint8Array) {
   if (!document.hasPermission("edit") || document.wasRepaired()) {
     throw new Error("This PDF needs an editable copy before colour conversion.")
   }
@@ -246,10 +205,10 @@ export function convertRgbPdf(document: mupdf.PDFDocument, selection: CmykProfil
   const sourceProfiles: mupdf.ColorSpace[] = []
   let target: mupdf.ColorSpace | null = null
   try {
-    const profile = destination(trailer, selection)
-    const cmyk = new mupdf.ColorSpace(profile.bytes, profile.name)
+    validateProfile(profile, "CMYK")
+    const cmyk = new mupdf.ColorSpace(profile, COATED_FOGRA39_NAME)
     target = cmyk
-    if (!target.isCMYK()) throw new Error("Choose a valid CMYK ICC profile.")
+    if (!target.isCMYK()) throw new Error("The Coated FOGRA39 profile is invalid.")
 
     const profileFor = (object: mupdf.PDFObject) => {
       if (!object.isStream()) return unsupported("An embedded RGB colour profile is missing.")
@@ -356,8 +315,8 @@ export function convertRgbPdf(document: mupdf.PDFDocument, selection: CmykProfil
     }, SKIP)
     editPages(document, convertStream)
     if (!changed) throw new Error("No convertible RGB artwork was found.")
-    if (selection.kind === "file") setOutputIntent(document, trailer, profile.bytes, profile.name)
-    return profile.name
+    setOutputIntent(document, trailer, profile, COATED_FOGRA39_NAME)
+    return COATED_FOGRA39_NAME
   } finally {
     target?.destroy()
     for (const profile of sourceProfiles) profile.destroy()

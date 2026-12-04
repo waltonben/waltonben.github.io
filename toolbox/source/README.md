@@ -63,7 +63,7 @@ The current named-ink analysis covers vector paths, text, and image masks. Some 
 
 ### Convert RGB artwork to CMYK
 
-In **Colour profile**, select **Convert RGB to CMYK**. The Toolbox uses a CMYK ICC profile embedded in the output intent, or an ICC file you choose. It converts supported RGB vectors, text and images while preserving existing process and named spot inks. Review the updated separation list before export. **Undo CMYK conversion** restores the original colour data. RGB gradients, some transparency and unsupported image encodings can block conversion.
+In **Colour profile**, select **Convert RGB to CMYK**. The Toolbox retrieves and verifies the Coated FOGRA39 (ISO 12647-2:2004) ICC profile from Adobe Consulting Services’ public repository. It uses this fixed destination and records it as the output intent. The first conversion in a session requires access to GitHub’s raw content host. It converts supported RGB vectors, text and images while preserving existing process and named spot inks. Review the updated separation list before export. **Undo CMYK conversion** restores the original colour data. RGB gradients, some transparency and unsupported image encodings can block conversion.
 
 ## Export without a separation
 

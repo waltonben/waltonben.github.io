@@ -3,7 +3,6 @@ import {
   MAX_FILE_BYTES,
   editedProofKey,
   type ColorSample,
-  type CmykProfile,
   type DocumentPreflight,
   type DocumentSummary,
   type InkCoverageReport,
@@ -547,7 +546,7 @@ export function usePdfWorker() {
     post({ plates, pageEdits, type: "EXPORT_WITHOUT_SEPARATIONS", requestId, documentId: document.documentId })
   }, [clearExport, nextRequestId, post, state.convertedProfile, state.document])
 
-  const convertColors = useCallback((profile: CmykProfile | null) => {
+  const convertColors = useCallback((convert: boolean) => {
     const document = state.document
     if (!document || !workerRef.current || state.convertingColors || exportJobRef.current) return
     const requestId = nextRequestId()
@@ -558,8 +557,7 @@ export function usePdfWorker() {
     newestSampleRequestRef.current = requestId
     clearExport()
     setState((current) => ({ ...current, convertingColors: true, conversionError: null, separationExport: { status: "idle" } }))
-    post({ type: "CONVERT_RGB_TO_CMYK", documentId: document.documentId, requestId, profile },
-      profile?.kind === "file" ? [profile.bytes] : [])
+    post({ type: "CONVERT_RGB_TO_CMYK", documentId: document.documentId, requestId, convert })
   }, [clearExport, nextRequestId, post, state.convertingColors, state.document])
 
   const closeDocument = useCallback(() => {

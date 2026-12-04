@@ -61,8 +61,6 @@ export type OutputIntentInfo = {
   embeddedProfile: boolean
 }
 
-export type CmykProfile = { kind: "embedded" } | { kind: "file"; name: string; bytes: ArrayBuffer }
-
 export type ColorSpaceInfo = {
   name: string
   type: string
@@ -223,7 +221,7 @@ export type ConvertColorsRequest = {
   type: "CONVERT_RGB_TO_CMYK"
   requestId: number
   documentId: string
-  profile: CmykProfile | null
+  convert: boolean
 }
 
 export type SeparationExportStatus =
