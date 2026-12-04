@@ -3,19 +3,36 @@ export const MAX_FILE_BYTES = MAX_FILE_MEGABYTES * 1024 * 1024
 export type PageRotation = 0 | 90 | 180 | 270
 export type PdfBox = [number, number, number, number]
 export type PdfMatrix = [number, number, number, number, number, number]
+export type PdfPoint = [number, number]
+export type PathCommand = ["M" | "L", number, number] | ["C", number, number, number, number, number, number] | ["Z"]
+export type ArtworkPath = {
+  id: number
+  commands: PathCommand[]
+  matrix: PdfMatrix
+  fill: boolean
+  stroke: boolean
+  evenOdd: boolean
+  close: boolean
+}
+export type ArtworkPathReport = { paths: ArtworkPath[]; note?: string }
+export type ArtworkEdit = { pageIndex: number; id: number; commands: PathCommand[] | null }
 export const POINTS_PER_MM = 72 / 25.4
 export const BLEED_POINTS = 3 * POINTS_PER_MM
 
 export type TrimSelection = { pageIndex: number; bounds: PdfBox }
-export type PageEdits = { trim: TrimSelection | null; cropMarks: boolean; fixBleed: boolean }
+export type PageEdits = { trim: TrimSelection | null; cropMarks: boolean; fixBleed: boolean; artwork?: ArtworkEdit[] }
 
 export function changesPageBoxes(edits?: PageEdits) {
   return Boolean(edits?.trim || edits?.cropMarks || edits?.fixBleed)
 }
 
+export function hasPageEdits(edits?: PageEdits) {
+  return changesPageBoxes(edits) || Boolean(edits?.artwork?.length)
+}
+
 export function editedProofKey(plates: SeparationExportSelection[], pageEdits?: PageEdits, cmykProfile?: string | null) {
   if (cmykProfile) return JSON.stringify([plates, pageEdits ?? null, cmykProfile])
-  if (changesPageBoxes(pageEdits)) return JSON.stringify([plates, pageEdits])
+  if (hasPageEdits(pageEdits)) return JSON.stringify([plates, pageEdits])
   return plates.length ? JSON.stringify(plates) : null
 }
 
@@ -170,6 +187,7 @@ export type RenderPageRequest = {
   overprintSimulation: boolean
   removalPlates: SeparationExportSelection[]
   pageEdits?: PageEdits
+  inspectArtwork?: boolean
 }
 
 export type CloseDocumentRequest = {
@@ -268,6 +286,7 @@ export type PageRenderedResponse = {
   removalKey: string | null
   exportError: string | null
   pdfToView: PdfMatrix | null
+  artwork: ArtworkPathReport | null
   pageSize: PageSize
   proofBoxes: { trim: PdfBox; bleed: PdfBox } | null
   pixels: ArrayBuffer

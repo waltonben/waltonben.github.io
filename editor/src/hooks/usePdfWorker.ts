@@ -32,6 +32,7 @@ type RenderedPage = {
   removalKey: string | null
   exportError: PageRenderedResponse["exportError"]
   pdfToView: PageRenderedResponse["pdfToView"]
+  artwork: PageRenderedResponse["artwork"]
   proofBoxes: PageRenderedResponse["proofBoxes"]
   pageSize: PageRenderedResponse["pageSize"]
   pixels: Uint8ClampedArray<ArrayBuffer>
@@ -165,6 +166,7 @@ export function usePdfWorker() {
                 removalKey: response.removalKey,
                 exportError: response.exportError,
                 pdfToView: response.pdfToView,
+                artwork: response.artwork,
                 proofBoxes: response.proofBoxes,
                 pageSize: response.pageSize,
                 pixels: new Uint8ClampedArray(response.pixels),
@@ -478,6 +480,7 @@ export function usePdfWorker() {
       overprintSimulation: boolean,
       removalPlates: SeparationExportSelection[],
       pageEdits?: PageEdits,
+      inspectArtwork = false,
     ) => {
       const document = state.document
       if (!document) return
@@ -499,6 +502,7 @@ export function usePdfWorker() {
         overprintSimulation,
         removalPlates,
         pageEdits,
+        inspectArtwork,
       })
     },
     [nextRequestId, post, state.document],
@@ -538,6 +542,7 @@ export function usePdfWorker() {
     const singleName = plates[0]?.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60)
     const label = plates.length === 1 ? (singleName || "plate") : plates.length + "-plates"
     const suffix = (state.convertedProfile ? "-CMYK" : "")
+      + (pageEdits?.artwork?.length ? "-edited" : "")
       + (pageEdits?.trim ? "-trimmed" : "") + (pageEdits?.fixBleed ? "-bleed" : "")
       + (pageEdits?.cropMarks ? "-with-crop-marks" : "")
       + (plates.length ? "-without-" + label : "")

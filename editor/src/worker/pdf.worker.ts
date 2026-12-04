@@ -6,8 +6,10 @@ import {
   MAX_FILE_MEGABYTES,
   BLEED_POINTS,
   changesPageBoxes,
+  hasPageEdits,
   editedProofKey,
   type ColorSample,
+  type ArtworkPathReport,
   type DocumentPreflight,
   type DocumentSummary,
   type PageSize,
@@ -17,6 +19,7 @@ import {
   type WorkerResponse,
 } from "./messages"
 import { exportWithoutSeparations } from "./separation-export"
+import { readArtworkPaths } from "./artwork-paths"
 import { convertRgbPdf } from "./rgb-conversion"
 import { loadCoatedFogra39 } from "./cmyk-profile"
 import { hasNonzeroOverprint, renderProcessOverprint } from "./process-proof"
@@ -49,6 +52,7 @@ let activeCmykProfile: string | null = null
 let newestConversionId = 0
 let activePreflight: DocumentPreflight | null = null
 let newestRenderId = 0
+let artworkCache: { pageIndex: number; report: ArtworkPathReport } | null = null
 let removalPreview: {
   key: string
   document: mupdf.PDFDocument | null
@@ -86,6 +90,7 @@ function clearRemovalPreview() {
 }
 
 function clearProofCaches() {
+  artworkCache = null
   clearRemovalPreview()
   sampleCache?.pixmap.destroy()
   sampleCache = null
@@ -343,7 +348,7 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
           clearRemovalPreview()
           const pageRemovals = selected.filter(({ kind }) => kind === "crop-marks")
           const previewEdits = request.pageEdits && { ...request.pageEdits, cropMarks: false }
-          const document = pageRemovals.length || changesPageBoxes(previewEdits)
+          const document = pageRemovals.length || hasPageEdits(previewEdits)
             ? new mupdf.PDFDocument(exportWithoutSeparations(input, pageRemovals, previewEdits))
             : null
           const exportError = error instanceof Error ? error.message : "The selected inks could not be removed from the PDF."
@@ -396,7 +401,7 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
       mupdf.Matrix.rotate(rotation),
     )
     const exportError = removalKey ? removalPreview?.exportError ?? null : null
-    const filteredProof = Boolean(exportError) || (!removalKey && (request.hiddenSeparations.length > 0 || request.overprintSimulation))
+    const filteredProof = Boolean(exportError) || request.overprintSimulation || (!removalKey && request.hiddenSeparations.length > 0)
     if (filteredProof) {
       if (!activePreflight) {
         throw new Error("Separation controls are not ready until preflight completes.")
@@ -454,6 +459,17 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
       [viewScale, 0, 0, viewScale, -viewBounds[0] * viewScale, -viewBounds[1] * viewScale],
     )
     const pageToPdf = pdfTransform && mupdf.Matrix.invert(pdfTransform)
+    if (request.inspectArtwork && artworkCache?.pageIndex !== request.pageIndex) {
+      let report: ArtworkPathReport
+      try {
+        report = activeDocument.isPDF()
+          ? readArtworkPaths(activeDocument as mupdf.PDFDocument, request.pageIndex)
+          : { paths: [] }
+      } catch {
+        report = { paths: [], note: "This page’s content could not be read for path editing." }
+      }
+      artworkCache = { pageIndex: request.pageIndex, report }
+    }
     const proofBoxes = pageToPdf && changesPageBoxes(request.pageEdits)
       ? pageEditGuides(page, pageToPdf)
       : null
@@ -477,6 +493,7 @@ async function renderPage(request: Extract<WorkerRequest, { type: "RENDER_PAGE" 
       removalKey: editedProofKey(selected, request.pageEdits, activeCmykProfile),
       exportError,
       pdfToView,
+      artwork: request.inspectArtwork ? artworkCache?.report ?? null : null,
       proofBoxes,
       pageSize,
       pixels: rgba.buffer,
@@ -761,7 +778,7 @@ async function exportSeparation(request: Extract<WorkerRequest, { type: "EXPORT_
   try {
     const input = await source.arrayBuffer()
     if (activeDocumentId !== request.documentId || activeSourceFile !== source) return
-    const bytes = activeCmykProfile && !request.plates.length && !changesPageBoxes(request.pageEdits)
+    const bytes = activeCmykProfile && !request.plates.length && !hasPageEdits(request.pageEdits)
       ? input
       : exportWithoutSeparations(input, request.plates, request.pageEdits)
     post({

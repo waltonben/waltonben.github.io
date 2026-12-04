@@ -2,7 +2,13 @@
 
 This is the starting point for the Harlequin artwork editor, copied from the [Harlequin PDF Toolbox](../toolbox/source/). It uses React, TypeScript, Vite and MuPDF in a Web Worker.
 
-The starting point includes the Toolbox's PDF viewer, separations, vector measurement, and prepress controls. Artwork object editing, layer editing, and import of SVG, EPS and AI are future work. PDFs are processed in the browser.
+The editor includes the Toolbox's PDF viewer, separations, vector measurement and prepress controls. PDFs are processed in the browser.
+
+## Edit PDF paths
+
+Open a PDF and turn on **Edit paths**. Click a supported vector path or choose it from the sidebar. Drag the selected path to move it, drag a corner handle to resize it, or switch to **Edit nodes** to adjust anchors and Bézier handles. Undo, Redo and Delete path apply to artwork edits across all pages. Use **Export PDF** to save a copy and reopen it to refresh the ink coverage and trim tools.
+
+Path editing covers supported vectors in the page content stream. The editor preserves colour operators and the existing paint order when it changes geometry. Clipping masks, nested Form XObjects, images, text, layer editing and SVG, EPS and AI import are outside the current editing tools.
 
 ## Inherited PDF tools
 

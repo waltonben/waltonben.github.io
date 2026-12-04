@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react"
 import harlequinLogo from "./assets/HQAutomationLogo.svg"
+import { ArtworkOverlay } from "./components/ArtworkOverlay"
 import { DropZone } from "./components/DropZone"
 import type { MeasurementSelection } from "./components/MeasureOverlay"
 import { PdfCanvas } from "./components/PdfCanvas"
@@ -18,9 +19,11 @@ import { TrimOverlay } from "./components/TrimOverlay"
 import { usePdfWorker } from "./hooks/usePdfWorker"
 import {
   editedProofKey,
+  type ArtworkEdit,
   type PageEdits,
   type PageRotation,
   type PageSize,
+  type PathCommand,
   type SeparationExportSelection,
   type TrimSelection,
 } from "./worker/messages"
@@ -35,6 +38,9 @@ const MIN_ZOOM = 0.5
 const MAX_ZOOM = 4
 const ZOOM_STEP = 0.25
 const PROCESS_SEPARATION_NAMES = new Set(["cyan", "magenta", "yellow", "black"])
+const MAX_ARTWORK_UNDOS = 50
+type ArtworkHistory = { past: ArtworkEdit[][]; edits: ArtworkEdit[]; future: ArtworkEdit[][] }
+const EMPTY_ARTWORK_HISTORY: ArtworkHistory = { past: [], edits: [], future: [] }
 const MeasureOverlay = lazy(() =>
   import("./components/MeasureOverlay").then((module) => ({ default: module.MeasureOverlay })),
 )
@@ -135,6 +141,11 @@ function App() {
   const [selectedMeasureInk, setSelectedMeasureInk] = useState("")
   const [measurement, setMeasurement] = useState<MeasurementSelection | null>(null)
   const [measurementResetToken, setMeasurementResetToken] = useState(0)
+  const [artworkMode, setArtworkMode] = useState(false)
+  const [artworkNodes, setArtworkNodes] = useState(false)
+  const [selectedArtwork, setSelectedArtwork] = useState<number | null>(null)
+  const [artworkHistory, setArtworkHistory] = useState(EMPTY_ARTWORK_HISTORY)
+  const artworkEdits = artworkHistory.edits
   const processPlates = useMemo(() => {
     if (!preflight) return []
     if (preflight.totalPages !== 1) return preflight.processColors
@@ -150,10 +161,24 @@ function App() {
       ...preflight.spotColors.filter(({ status }) => status === "used").map(({ name }) => name),
     ].filter((name) => name !== soloPlate)
   }, [preflight, soloPlate])
-  const pageEdits = useMemo<PageEdits>(() => ({ trim, cropMarks: addCropMarks, fixBleed }), [trim, addCropMarks, fixBleed])
+  const artworkOnly = useMemo<PageEdits | undefined>(() => artworkEdits.length ? {
+    trim: null, cropMarks: false, fixBleed: false, artwork: artworkEdits,
+  } : undefined, [artworkEdits])
+  const pageEdits = useMemo<PageEdits>(() => ({
+    trim, cropMarks: addCropMarks, fixBleed, artwork: artworkOnly?.artwork,
+  }), [trim, addCropMarks, fixBleed, artworkOnly])
   const proofKey = editedProofKey(removalPlates, pageEdits, convertedProfile)
   const baseProofKey = editedProofKey([], undefined, convertedProfile)
   const activePage = renderedPage?.pageIndex === pageIndex ? renderedPage : null
+  const artworkReport = activePage?.artwork
+  const artworkPaths = useMemo(() => {
+    const changes = new Map(artworkEdits.filter((edit) => edit.pageIndex === pageIndex).map(({ id, commands }) => [id, commands]))
+    return (artworkReport?.paths ?? []).flatMap((shape) => {
+      const commands = changes.get(shape.id)
+      return commands === null ? [] : [commands ? { ...shape, commands } : shape]
+    })
+  }, [artworkEdits, artworkReport, pageIndex])
+  const selectedPath = artworkPaths.find(({ id }) => id === selectedArtwork)
   const proofError = activePage?.removalKey === proofKey ? activePage.exportError : null
   const trimPickerVisible = pickingTrim && !soloPlate
   const canExport = !soloPlate && !trimPickerVisible && !convertingColors && Boolean(proofKey) && status === "ready"
@@ -165,7 +190,7 @@ function App() {
   const downloadUrl = currentExport?.status === "ready" ? currentExport.url : null
   const proofPreviewActive = Boolean(proofKey || soloPlate)
   const filteredArtwork = Boolean(editedProofKey(removalPlates, pageEdits) || soloPlate)
-  const measureVisible = measureActive && !filteredArtwork && !trimPickerVisible
+  const measureVisible = measureActive && !filteredArtwork && !trimPickerVisible && !artworkMode
   const measurableSeparationNames = useMemo(
     () =>
       preflight?.spotColors
@@ -191,6 +216,9 @@ function App() {
   const renderedZoom = activePage?.zoom
   const renderedRotation = activePage?.rotation
   const pageOptionsVisible = preflightStatus === "ready" && !soloPlate && !trimPickerVisible
+  const artworkModeAvailable = preflightStatus === "ready" && !soloPlate && !trimPickerVisible
+    && !trim && !addCropMarks && !fixBleed && !removalPlates.length && !convertingColors && !exporting
+  const artworkBusy = status !== "ready" || exporting || isSpacePressed || isPanning
   const marksHaveInk = addCropMarks && activePage?.proofBoxes && activePage.removalKey === proofKey && !proofError
     ? activePage.pageSize.mediaWidthMillimetres > activePage.pageSize.trimWidthMillimetres + 6.1
     : null
@@ -226,11 +254,14 @@ function App() {
       preflightStatus === "ready" ? soloHiddenSeparations : [],
       preflightStatus === "ready" && Boolean(soloPlate),
       pageOptionsVisible ? removalPlates : [],
-      pageOptionsVisible ? pageEdits : undefined,
+      pageOptionsVisible ? pageEdits : artworkOnly,
+      artworkMode,
     )
   }, [
     document,
     convertingColors,
+    artworkMode,
+    artworkOnly,
     pageEdits,
     pageIndex,
     pageOptionsVisible,
@@ -261,6 +292,10 @@ function App() {
     setSelectedMeasureInk("")
     setMeasurement(null)
     setMeasurementResetToken(0)
+    setArtworkMode(false)
+    setArtworkNodes(false)
+    setSelectedArtwork(null)
+    setArtworkHistory(EMPTY_ARTWORK_HISTORY)
     setZoom(1)
     setRotation(0)
   }, [document, inspectDocument])
@@ -365,6 +400,7 @@ function App() {
     setPageNumberInput(String(nextPage + 1))
     if (nextPage === pageIndex) return
     setPageIndex(nextPage)
+    setSelectedArtwork(null)
     setPickingTrim(false)
     setSampleMarker(null)
     clearSample()
@@ -439,6 +475,25 @@ function App() {
     setMeasurement(null)
     setMeasurementResetToken((current) => current + 1)
   }, [])
+
+  const setPathGeometry = (id: number, commands: PathCommand[] | null) => {
+    setArtworkHistory((history) => ({
+      edits: [...history.edits.filter((edit) => edit.id !== id || edit.pageIndex !== pageIndex), { pageIndex, id, commands }],
+      past: [...history.past, history.edits].slice(-MAX_ARTWORK_UNDOS),
+      future: [],
+    }))
+    if (commands === null) setSelectedArtwork(null)
+  }
+
+  const undoArtwork = () => setArtworkHistory((history) => {
+    const edits = history.past.at(-1)
+    return edits ? { edits, past: history.past.slice(0, -1), future: [history.edits, ...history.future] } : history
+  })
+
+  const redoArtwork = () => setArtworkHistory((history) => {
+    const edits = history.future[0]
+    return edits ? { edits, past: [...history.past, history.edits], future: history.future.slice(1) } : history
+  })
 
   const selectMeasureInk = useCallback((name: string) => {
     setSelectedMeasureInk(name)
@@ -557,7 +612,7 @@ function App() {
                 <input
                   type="checkbox"
                   checked={fixBleed}
-                  disabled={preflightStatus !== "ready" || Boolean(soloPlate) || exporting}
+                disabled={artworkMode || preflightStatus !== "ready" || Boolean(soloPlate) || exporting}
                   onChange={(event) => { setPickingTrim(false); setFixBleed(event.currentTarget.checked) }}
                 />
                 Fix bleed
@@ -574,6 +629,40 @@ function App() {
               )}
             </div>
 
+            {artworkMode ? (
+              <section className="sidebar__section artwork-tools" aria-label="Path editing">
+                <h3>Path editing</h3>
+                {artworkReport && artworkPaths.length > 0 ? (
+                  <>
+                    <label className="measurement-target">
+                      <span>Select path</span>
+                      <select value={selectedPath?.id ?? ""} disabled={artworkBusy}
+                        onChange={(event) => setSelectedArtwork(event.target.value === "" ? null : Number(event.target.value))}>
+                        <option value="">Choose a path</option>
+                        {artworkPaths.map(({ id, fill, stroke }, index) => (
+                          <option key={id} value={id}>Path {index + 1} · {fill && stroke ? "Fill and stroke" : fill ? "Fill" : "Stroke"}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="artwork-tools__actions">
+                      <button type="button" aria-pressed={!artworkNodes} onClick={() => setArtworkNodes(false)}>Move / resize</button>
+                      <button type="button" aria-pressed={artworkNodes} onClick={() => setArtworkNodes(true)}>Edit nodes</button>
+                    </div>
+                    <p className="helper-copy">{artworkNodes ? "Select a path, then drag its nodes or curve handles." : "Drag a path to move it. Drag a corner handle to resize it."}</p>
+                  </>
+                ) : (
+                  <p className="helper-copy">{artworkReport ? artworkReport.note ?? "No selectable paths on this page." : "Finding editable paths…"}</p>
+                )}
+                {artworkPaths.length > 0 && artworkReport?.note && <p className="helper-copy">{artworkReport.note}</p>}
+                <div className="artwork-tools__actions">
+                  <button type="button" onClick={undoArtwork} disabled={artworkBusy || !artworkHistory.past.length}>Undo</button>
+                  <button type="button" onClick={redoArtwork} disabled={artworkBusy || !artworkHistory.future.length}>Redo</button>
+                  <button type="button" disabled={artworkBusy || !selectedPath}
+                    onClick={() => selectedPath && setPathGeometry(selectedPath.id, null)}>Delete path</button>
+                </div>
+              </section>
+            ) : <>
+            {!!artworkEdits.length && <p className="helper-copy artwork-tools__note">Reopen the exported PDF to refresh coverage and measure or fit trim to edited paths.</p>}
             <PreflightPanel
               key={document.documentId}
               status={preflightStatus}
@@ -593,14 +682,14 @@ function App() {
                   profileName={convertedProfile}
                   working={convertingColors}
                   error={conversionError}
-                  disabled={exporting || Boolean(soloPlate) || trimPickerVisible}
-                  onConvert={convertColors}
+                  disabled={exporting || Boolean(soloPlate) || trimPickerVisible || artworkEdits.length > 0}
+                  onConvert={(convert) => { setArtworkHistory(EMPTY_ARTWORK_HISTORY); convertColors(convert) }}
                 />
               )}
               addCropMarks={addCropMarks}
               marksHaveInk={marksHaveInk}
               onAddCropMarks={(enabled) => { setPickingTrim(false); setAddCropMarks(enabled) }}
-              trimControls={selectedTrimGroup ? (
+              trimControls={artworkEdits.length ? null : selectedTrimGroup ? (
                 <div className="trim-controls">
                   <label className="measurement-target">
                     <span>Trim separation</span>
@@ -641,6 +730,7 @@ function App() {
               sample={sample}
               sampleError={sampleError}
             />
+            </>}
 
             <div className="sidebar__actions">
               <button className="text-button" type="button" onClick={closeDocument}>
@@ -721,7 +811,7 @@ function App() {
                     type="button"
                     aria-label="Toggle vector measurement tool"
                     aria-pressed={measureVisible}
-                    disabled={!selectedMeasurementGroup || filteredArtwork || trimPickerVisible || convertingColors}
+                    disabled={artworkMode || !selectedMeasurementGroup || filteredArtwork || trimPickerVisible || convertingColors}
                     title={
                       vectorStatus === "loading"
                         ? "Extracting named-separation vector paths…"
@@ -733,6 +823,16 @@ function App() {
                     onClick={toggleMeasure}
                   >
                     Measure
+                  </button>
+                  <button
+                    type="button"
+                    className={`measure-tool ${artworkMode ? "measure-tool--active" : ""}`}
+                    disabled={!artworkMode && !artworkModeAvailable}
+                    title={!artworkModeAvailable && !artworkMode ? "Clear prepress preview changes before editing artwork" : "Select and edit PDF paths"}
+                    aria-pressed={artworkMode}
+                    onClick={() => { setArtworkMode(!artworkMode); setSampleMarker(null); setMeasureActive(false); setSelectedArtwork(null) }}
+                  >
+                    Edit paths
                   </button>
                 </div>
               </div>
@@ -832,6 +932,7 @@ function App() {
                         convertingColors ||
                         measureActive ||
                         trimPickerVisible ||
+                        artworkMode ||
                         status !== "ready" ||
                         isSpacePressed ||
                         isPanning
@@ -865,6 +966,20 @@ function App() {
                         outlines={trimPickerVisible && !exporting && activePage.removalKey === baseProofKey ? selectedTrimGroup?.outlines ?? [] : []}
                         boxes={activePage.proofBoxes}
                         onPick={(outline) => { setTrim({ pageIndex, bounds: outline.bounds }); setPickingTrim(false) }}
+                      />
+                    )}
+                    {artworkMode && artworkReport && activePage.pdfToView && (
+                      <ArtworkOverlay
+                        key={pageIndex}
+                        width={activePage.cssWidth}
+                        height={activePage.cssHeight}
+                        transform={activePage.pdfToView}
+                        paths={artworkPaths}
+                        selected={selectedPath}
+                        nodes={artworkNodes}
+                        disabled={artworkBusy}
+                        onSelect={setSelectedArtwork}
+                        onEdit={setPathGeometry}
                       />
                     )}
                     {measureVisible && selectedMeasurementGroup && (

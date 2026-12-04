@@ -1,6 +1,7 @@
 import * as mupdf from "mupdf"
 import { removeCropMarks, removeToolboxCropMarks } from "./crop-marks"
-import { changesPageBoxes, type PageEdits, type SeparationExportSelection } from "./messages"
+import { changesPageBoxes, hasPageEdits, type PageEdits, type SeparationExportSelection } from "./messages"
+import { applyArtworkEdits } from "./artwork-paths"
 import { applyPageEdits } from "./page-edits"
 import { nameAt, walkPdfObjects } from "./pdf-objects"
 import { removeProcessPlate } from "./process-plate-export"
@@ -140,7 +141,7 @@ export function exportWithoutSeparations(
   pageEdits?: PageEdits,
 ) {
   const uniquePlates = [...new Map(plates.map((plate) => [plate.kind + ":" + plate.name, plate])).values()]
-  if (uniquePlates.length === 0 && !changesPageBoxes(pageEdits)) {
+  if (uniquePlates.length === 0 && !hasPageEdits(pageEdits)) {
     throw new Error("Make an edit before exporting.")
   }
   const orderedPlates = [
@@ -155,6 +156,8 @@ export function exportWithoutSeparations(
     if (document.wasRepaired()) {
       throw new Error("The PDF had to be repaired on opening. Save a repaired copy before editing.")
     }
+
+    if (pageEdits?.artwork?.length) applyArtworkEdits(document, pageEdits.artwork)
 
     if (pageEdits?.cropMarks && !uniquePlates.some(({ kind }) => kind === "crop-marks")) {
       removeToolboxCropMarks(document)

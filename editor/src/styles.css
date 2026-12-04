@@ -1009,6 +1009,83 @@ button {
   cursor: pointer;
 }
 
+.artwork-overlay {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.artwork-overlay__target {
+  stroke: transparent;
+  stroke-width: 12px;
+  cursor: move;
+}
+
+.artwork-overlay__target:hover {
+  stroke: #156cca50;
+  stroke-width: 3px;
+}
+
+.artwork-overlay__outline,
+.artwork-overlay__guide {
+  fill: none;
+  stroke: #156cca;
+  stroke-width: 1.4px;
+  pointer-events: none;
+}
+
+.artwork-overlay__box {
+  stroke-dasharray: 5 4;
+}
+
+.artwork-overlay__handle {
+  fill: white;
+  stroke: #156cca;
+  stroke-width: 1.5px;
+  cursor: grab;
+}
+
+.artwork-overlay__handle--control {
+  fill: #156cca;
+  stroke: white;
+}
+
+.artwork-overlay__handle--resize {
+  cursor: crosshair;
+}
+
+.artwork-tools__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.artwork-tools__actions button {
+  border: 1px solid #c6d8de;
+  border-radius: 6px;
+  background: white;
+  padding: 5px 8px;
+  color: #142c36;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.artwork-tools__actions button[aria-pressed="true"] {
+  border-color: #156cca;
+  background: #e7f2ff;
+}
+
+.artwork-tools__actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.artwork-tools__note {
+  padding: 0 16px;
+}
+
 .ink-row--hidden > span,
 .ink-row--hidden .ink-row__meta {
   opacity: 0.42;
