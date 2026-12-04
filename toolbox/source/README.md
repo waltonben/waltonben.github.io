@@ -57,7 +57,7 @@ The current named-ink analysis covers vector paths, text, and image masks. Some 
 
 - On any page, choose a named vector separation under **Separations**, select **Fit trim to outline**, then click a cut outline. Closed outlines and connected segments within the same stroke are selectable. The bounds, including Bézier extrema, define a shared TrimBox placed at the same offsets from each page’s original visible edges. The selection survives switching off its separation.
 - An edit to the page boxes saves only the MediaBox and TrimBox. By default the media extends 3 mm past the trim. **Add crop marks** places eight vector strokes outside the bleed area and extends the media to fit. Detected **Original crop marks** can be switched off independently.
-- **Fix bleed** reveals existing off-page artwork and can widen supported, leading page-sized rectangular clips and directly placed page-sized forms. Inspect each page in the preview for any remaining gaps. Without a fitted outline, Fix bleed uses each page’s existing trim or visible page size.
+- **Fix bleed** reveals existing off-page artwork and can widen page-sized rectangular clips, including artboard clips repeated across Illustrator groups, and directly placed page-sized forms. Inspect each page in the preview for any remaining gaps. Without a fitted outline, Fix bleed uses each page’s existing trim or visible page size.
 - The solid trim and dashed 3 mm bleed guides are preview overlays.
 
 ## Export without a separation

@@ -9,7 +9,9 @@ const LEADING_STATE = new Set([
   "CS", "cs", "SC", "sc", "SCN", "scn", "G", "g", "RG", "rg", "K", "k",
 ])
 const NUMBER = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/
-const PATH_OPS = new Set(["re", "m", "l", "h"])
+const PATH_OPS = new Set(["re", "m", "l", "h", "c", "v", "y"])
+const PATH_END = new Set(["n", "S", "s", "f", "F", "f*", "B", "B*", "b", "b*"])
+const MAX_RECTANGLE_SEGMENTS = 6
 
 type Point = [number, number]
 type LeadingForm = { name: string; first: Token; matrix: mupdf.Matrix }
@@ -70,7 +72,7 @@ function expandedBounds(
   return mupdf.Rect.transform(expanded, mupdf.Matrix.invert(matrix))
 }
 
-function findLeadingClips(
+function scanPageClips(
   bytes: Uint8Array,
   initialMatrix: mupdf.Matrix,
   original: PdfBox[],
@@ -83,6 +85,8 @@ function findLeadingClips(
   const segments: Segment[] = []
   let operands: Token[] = []
   let clip = false
+  let complexPath = false
+  let beforeArtwork = true
   let form: LeadingForm | null = null
 
   for (const token of contentTokens(bytes)) {
@@ -92,41 +96,52 @@ function findLeadingClips(
       continue
     }
 
-    if (op === "Do" && segments.length === 0) {
+    // Inline-image bytes do not follow the PDF operator grammar.
+    if (op === "BI") break
+
+    if (op === "Do" && beforeArtwork && segments.length === 0) {
       const first = operands[0]
       if (operands.length === 1 && first.value.startsWith("/")) {
         form = { name: pdfName(first.value), first, matrix }
       }
-      break
     }
-    if (PATH_OPS.has(op) && !clip) {
-      segments.push({ op, args: operands, end: token.end })
-    } else if ((op === "W" || op === "W*") && segments.length && !clip) {
+
+    if (PATH_OPS.has(op)) {
+      if (clip || segments.length === MAX_RECTANGLE_SEGMENTS) complexPath = true
+      if (!complexPath) segments.push({ op, args: operands, end: token.end })
+    } else if (op === "W" || op === "W*") {
+      if (clip || segments.length === 0) complexPath = true
       clip = true
-    } else if (op === "n" && clip) {
-      const box = rectangularPath(segments)
+    } else if (PATH_END.has(op)) {
+      const box = op === "n" && clip && !complexPath ? rectangularPath(segments) : null
       const expanded = box && expandedBounds(box, matrix, original, target, tolerance)
-      if (!expanded) break
-      const [x0, y0, x1, y1] = expanded
-      edits.push({
-        start: segments[0].args[0].start,
-        end: segments.at(-1)!.end,
-        replacement: [x0, y0, x1 - x0, y1 - y0].map((value) => value.toFixed(6)).join(" ") + " re",
-      })
+      if (expanded) {
+        const [x0, y0, x1, y1] = expanded
+        edits.push({
+          start: segments[0].args[0].start,
+          end: segments.at(-1)!.end,
+          replacement: [x0, y0, x1 - x0, y1 - y0].map((value) => value.toFixed(6)).join(" ") + " re",
+        })
+      } else if (op !== "n" || clip) {
+        beforeArtwork = false
+      }
       segments.length = 0
       clip = false
-    } else if (segments.length || !LEADING_STATE.has(op)) {
-      break
-    } else if (op === "q") {
-      stack.push(matrix)
-    } else if (op === "Q") {
-      const parent = stack.pop()
-      if (!parent) break
-      matrix = parent
-    } else if (op === "cm") {
-      const values = numeric(operands, 6)
-      if (!values) break
-      matrix = mupdf.Matrix.concat(values as mupdf.Matrix, matrix)
+      complexPath = false
+    } else {
+      if (segments.length || clip) complexPath = true
+      if (!LEADING_STATE.has(op)) beforeArtwork = false
+      if (op === "q") {
+        stack.push(matrix)
+      } else if (op === "Q") {
+        const parent = stack.pop()
+        if (!parent) break
+        matrix = parent
+      } else if (op === "cm") {
+        const values = numeric(operands, 6)
+        if (!values) break
+        matrix = mupdf.Matrix.concat(values as mupdf.Matrix, matrix)
+      }
     }
     operands = []
   }
@@ -168,7 +183,7 @@ function expandLeadingForm(
     }
 
     const bytes = readContent(form)
-    const { edits } = findLeadingClips(bytes, matrix, original, target, tolerance)
+    const { edits } = scanPageClips(bytes, matrix, original, target, tolerance)
     copyDictionaryEntries(form, dict, ["Length", "Filter", "DecodeParms", "F", "FFilter", "FDecodeParms"])
     dict.put("BBox", expanded)
     const clone = document.addStream(applyContentEdits(bytes, edits) ?? bytes, dict)
@@ -194,8 +209,8 @@ function expandLeadingForm(
   }
 }
 
-// Only leading page-sized rectangles are eligible. Later object clips and
-// shared Form definitions keep their original geometry.
+// Illustrator can apply the original artboard rectangle separately to many
+// groups. Expand repeated page boundaries and leave smaller clips alone.
 export function recoverPageBleed(
   document: mupdf.PDFDocument,
   page: mupdf.PDFObject,
@@ -207,9 +222,12 @@ export function recoverPageBleed(
   try {
     const bytes = readContent(contents)
     const tolerance = 0.5 * unitsPerPoint
-    const { edits, form } = findLeadingClips(bytes, mupdf.Matrix.identity, original, target, tolerance)
+    const { edits, form } = scanPageClips(bytes, mupdf.Matrix.identity, original, target, tolerance)
     const formEdit = form && expandLeadingForm(document, page, form, original, target, tolerance)
-    if (formEdit) edits.push(formEdit)
+    if (formEdit) {
+      edits.push(formEdit)
+      edits.sort((first, second) => first.start - second.start)
+    }
     const updated = applyContentEdits(bytes, edits)
     if (!updated) return
     const stream = document.addStream(updated, {})
