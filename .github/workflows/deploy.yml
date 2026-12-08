@@ -1,0 +1,49 @@
+name: Deploy portfolio to GitHub Pages
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Test gallery projection
+        run: npm test
+      - name: Generate static portfolio
+        run: npm run generate
+        env:
+          REQUIRE_EXISTING_APPS: 'true'
+          DECAP_TURBO_SITE_ID: ${{ vars.DECAP_TURBO_SITE_ID }}
+          NUXT_APP_BASE_URL: ${{ vars.SITE_BASE_URL || (github.event.repository.name == format('{0}.github.io', github.repository_owner) && '/' || format('/{0}/', github.event.repository.name)) }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .output/public
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

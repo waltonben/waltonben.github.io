@@ -1,0 +1,56 @@
+{
+  "name": "Ben Walton",
+  "introduction": "Thoughtful design. From the first idea to the final detail.",
+  "description": "The personal portfolio of Ben Walton. Selected work across design, print and digital experiences.",
+  "email": "hello@waltonstudio.co.uk",
+  "socials": [{ "label": "LinkedIn", "url": "https://www.linkedin.com/in/waltonben/" }, { "label": "Instagram", "url": "https://www.instagram.com/waltonstudio/" }],
+  "about": {
+    "heading": "Hello, I’m Ben.",
+    "introduction": "Working across design, print and digital. Bringing ideas into the real world.",
+    "portrait": "",
+    "portraitAlt": "Portrait of Ben Walton",
+    "paragraphs": [
+      { "text": "This is a space for the ideas, details and projects that make up my practice." },
+      { "text": "A fuller introduction is coming soon. In the meantime, take a look around the selected work." }
+    ],
+    "areas": [{ "name": "Brand identity" }, { "name": "Print & packaging" }, { "name": "Digital experiences" }],
+    "experience": [
+      {
+        "role": "Graphic Designer",
+        "company": "Harlequin Printing & Packaging",
+        "employment": "Full-time",
+        "location": "Pontyclun",
+        "startDate": "2017-01",
+        "endDate": "",
+        "description": ""
+      },
+      {
+        "role": "Intern: Junior Graphic Designer",
+        "company": "The Buddy Creative",
+        "employment": "",
+        "location": "Chengdu, Sichuan, China",
+        "startDate": "2016-08",
+        "endDate": "2016-09",
+        "description": ""
+      },
+      {
+        "role": "Intern: Junior Graphic Designer",
+        "company": "Stills Branding",
+        "employment": "",
+        "location": "Cardiff",
+        "startDate": "2016-07",
+        "endDate": "2016-07",
+        "description": ""
+      },
+      {
+        "role": "Intern: Junior Graphic Designer",
+        "company": "Cardiff Metropolitan University",
+        "employment": "",
+        "location": "Cardiff",
+        "startDate": "2015-09",
+        "endDate": "2015-09",
+        "description": ""
+      }
+    ]
+  }
+}

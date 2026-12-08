@@ -1,0 +1,108 @@
+{
+  "items": [
+    {
+      "title": "Studies in motion",
+      "image": "/uploads/samples/play-motion.svg",
+      "alt": "Studies in motion: original sample graphic exploration in black, white and pink.",
+      "caption": "Sample exploration \u00b7 Type, form & movement",
+      "format": "square"
+    },
+    {
+      "title": "Find your rhythm",
+      "image": "/uploads/samples/play-dots.svg",
+      "alt": "Find your rhythm: original sample graphic exploration in black, white and pink.",
+      "caption": "Sample exploration \u00b7 Type, form & movement",
+      "format": "portrait"
+    },
+    {
+      "title": "Make some room",
+      "image": "/uploads/samples/play-room.svg",
+      "alt": "Make some room: original sample graphic exploration in black, white and pink.",
+      "caption": "Sample exploration \u00b7 Type, form & movement",
+      "format": "portrait"
+    },
+    {
+      "title": "Off the grid",
+      "image": "/uploads/samples/play-waves.svg",
+      "alt": "Off the grid: original sample graphic exploration in black, white and pink.",
+      "caption": "Sample exploration \u00b7 Type, form & movement",
+      "format": "landscape"
+    },
+    {
+      "title": "The space between",
+      "image": "/uploads/samples/play-space.svg",
+      "alt": "The space between: original sample graphic exploration in black, white and pink.",
+      "caption": "Sample exploration \u00b7 Type, form & movement",
+      "format": "portrait"
+    },
+    {
+      "title": "A little making",
+      "image": "/uploads/samples/play-bloom.svg",
+      "alt": "A little making: original sample graphic exploration in black, white and pink.",
+      "caption": "Sample exploration \u00b7 Type, form & movement",
+      "format": "square"
+    },
+    {
+      "title": "Order & disorder",
+      "image": "/uploads/samples/play-frames.svg",
+      "alt": "Order & disorder: original sample graphic exploration in black, white and pink.",
+      "caption": "Sample exploration \u00b7 Type, form & movement",
+      "format": "square"
+    },
+    {
+      "title": "And then\u2026",
+      "image": "/uploads/samples/play-ampersand.svg",
+      "alt": "And then\u2026: original sample graphic exploration in black, white and pink.",
+      "caption": "Sample exploration \u00b7 Type, form & movement",
+      "format": "portrait"
+    },
+    {
+      "title": "Field / Identity study",
+      "image": "/uploads/samples/field.svg",
+      "alt": "Field / Identity study: original sample project artwork.",
+      "caption": "Sample exploration \u00b7 From the selected work",
+      "project": "field",
+      "format": "portrait"
+    },
+    {
+      "title": "Edition / Editorial study",
+      "image": "/uploads/samples/edition.svg",
+      "alt": "Edition / Editorial study: original sample project artwork.",
+      "caption": "Sample exploration \u00b7 From the selected work",
+      "project": "edition",
+      "format": "landscape"
+    },
+    {
+      "title": "Form / Packaging study",
+      "image": "/uploads/samples/form.svg",
+      "alt": "Form / Packaging study: original sample project artwork.",
+      "caption": "Sample exploration \u00b7 From the selected work",
+      "project": "form",
+      "format": "portrait"
+    },
+    {
+      "title": "Orbit / Digital study",
+      "image": "/uploads/samples/orbit.svg",
+      "alt": "Orbit / Digital study: original sample project artwork.",
+      "caption": "Sample exploration \u00b7 From the selected work",
+      "project": "orbit",
+      "format": "landscape"
+    },
+    {
+      "title": "Common / Poster study",
+      "image": "/uploads/samples/common.svg",
+      "alt": "Common / Poster study: original sample project artwork.",
+      "caption": "Sample exploration \u00b7 From the selected work",
+      "project": "common",
+      "format": "square"
+    },
+    {
+      "title": "Index / Typography study",
+      "image": "/uploads/samples/index.svg",
+      "alt": "Index / Typography study: original sample project artwork.",
+      "caption": "Sample exploration \u00b7 From the selected work",
+      "project": "index",
+      "format": "landscape"
+    }
+  ]
+}

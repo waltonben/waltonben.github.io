@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="light">
+  <title>Project editor — Ben Walton</title>
+  <link rel="icon" href="../favicon.svg">
+  <style>
+    body{margin:0;background:#fafafa;color:#222625;font-family:Inter,Arial,sans-serif}
+    #editor-notice{position:relative;z-index:1000;padding:12px 24px;background:#222625;color:#fafafa;font-size:12px;line-height:1.5;display:flex;justify-content:space-between;gap:20px}
+    #editor-notice a{color:inherit;white-space:nowrap}#editor-notice strong{color:#ff1557}
+    body.demo>div#nc-root{padding-top:0}#loading{padding:70px 24px;max-width:650px;margin:auto}#loading h1{font-size:36px;letter-spacing:-1.5px;font-weight:500}#loading p{font-size:15px;line-height:1.7;color:#6d6d6d}#loading a{color:#222625}
+    #preview-frame{width:100%;min-height:700px;border:0}
+  </style>
+</head>
+<body>
+  <div id="editor-notice" hidden></div>
+  <div id="loading"><h1>Ben Walton / Editor</h1><p>Loading your project editor…</p></div>
+  <script>window.CMS_MANUAL_INIT=true;</script>
+  <script src="https://cdn.jsdelivr.net/npm/decap-cms@3.18.0/dist/decap-cms.js" onerror="document.querySelector('#loading p').textContent='The editor could not load. Check your internet connection and reload this page.'"></script>
+  <script>
+    (async function(){
+      try {
+        if(!window.CMS) return;
+        const configResponse=await fetch('./config.yml');
+        if(!configResponse.ok) throw new Error('Editor configuration is missing. Run npm run cms:prepare.');
+        const config=await configResponse.json();
+        const demo=config.backend.name==='test-repo';
+        const notice=document.getElementById('editor-notice');
+        notice.hidden=false;
+        notice.innerHTML=demo?'<span><strong>Demo editor.</strong> Try the project fields and uploads. Changes disappear on reload and do not update the portfolio. GitHub publishing will be enabled after connection.</span><a href="../">← View portfolio</a>':'<span>Ben Walton / Project editor</span><a href="../">← View portfolio</a>';
+        if(demo) document.body.classList.add('demo');
+        document.getElementById('loading').remove();
+        CMS.init({config});
+        CMS.registerPreviewStyle('../editor-preview.css');
+        CMS.registerPreviewTemplate('projects', function(props){
+          const h=window.h||window.React?.createElement;
+          if(!h) return null;
+          const entry=props.entry;
+          const title=entry.getIn(['data','title'])||'Project title';
+          const thumb=entry.getIn(['data','thumbnail']);
+          const asset=thumb?props.getAsset(thumb):null;
+          return h('article',{className:'editor-project-preview'},h('span',{className:'preview-category'},entry.getIn(['data','category'])||'CATEGORY'),h('h1',{},title),h('p',{},entry.getIn(['data','introduction'])||'Your project introduction.'),asset?h('img',{src:asset.toString(),alt:entry.getIn(['data','thumbnailAlt'])||''}):h('div',{className:'preview-placeholder'},'Upload a project image'),h('h2',{},'Overview'),h('p',{},entry.getIn(['data','overview'])||'Tell the story behind this project.'));
+        });
+      }catch(error){
+        const loading=document.getElementById('loading')||document.body.appendChild(document.createElement('p'));
+        loading.textContent='The editor could not start: '+error.message;
+      }
+    })();
+  </script>
+</body>
+</html>
