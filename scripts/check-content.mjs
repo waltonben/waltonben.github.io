@@ -17,6 +17,12 @@ const site=JSON.parse(await readFile('content/settings/site.json','utf8'))
 if (site.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(site.email)) errors.push('Contact email is invalid')
 for(const link of site.socials || []) if(!/^https?:\/\//i.test(link.url)) errors.push(`Social link must use HTTP(S): ${link.label}`)
 if(site.about.portrait) await asset(site.about.portrait,'About portrait')
+for(const [index,entry] of (site.about.experience || []).entries()) {
+  const label=`Work experience ${index+1}`
+  if(!entry.role?.trim() || !entry.company?.trim()) errors.push(`${label}: job title and company are required`)
+  if(!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(entry.startDate)) errors.push(`${label}: invalid start month`)
+  if(entry.endDate && (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(entry.endDate) || entry.endDate < entry.startDate)) errors.push(`${label}: end month must be valid and not precede the start month`)
+}
 for(const file of await readdir('content/projects')) {
   if(!file.endsWith('.json')) continue
   let project

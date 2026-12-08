@@ -64,7 +64,17 @@ const config = {
         text('Homepage introduction', 'introduction'), text('Search engine description', 'description'),
         string('Contact email', 'email', { required: false }),
         { label: 'Social links', name: 'socials', widget: 'list', required: false, default: [], fields: [string('Label', 'label'), string('URL', 'url', { pattern: ['^https?://', 'Start the URL with https:// or http://.'] })] },
-        { label: 'About page', name: 'about', widget: 'object', fields: [string('Heading', 'heading'), text('Introduction', 'introduction'), image('Portrait', 'portrait', { required: false }), string('Portrait description', 'portraitAlt', { required: false }), { label: 'Biography paragraphs', name: 'paragraphs', widget: 'list', fields: [text('Paragraph', 'text')] }, { label: 'Areas of focus', name: 'areas', widget: 'list', fields: [string('Area', 'name')] }] }
+        { label: 'About page', name: 'about', widget: 'object', fields: [string('Heading', 'heading'), text('Introduction', 'introduction'), image('Portrait', 'portrait', { required: false }), string('Portrait description', 'portraitAlt', { required: false }), { label: 'Biography paragraphs', name: 'paragraphs', widget: 'list', fields: [text('Paragraph', 'text')] }, { label: 'Areas of focus', name: 'areas', widget: 'list', fields: [string('Area', 'name')] }, {
+          label: 'Work experience', name: 'experience', widget: 'list', required: false, default: [], collapsed: true, summary: '{{fields.role}} · {{fields.company}}',
+          hint: 'Add roles and use the ordering controls to put your most recent experience first.',
+          fields: [
+            string('Job title', 'role'), string('Company', 'company'), string('Employment type', 'employment', { required: false, hint: 'Optional, e.g. Full-time.' }),
+            string('Location', 'location', { required: false }),
+            string('Start month', 'startDate', { pattern: ['^[0-9]{4}-(0[1-9]|1[0-2])$', 'Use YYYY-MM, e.g. 2017-01.'] }),
+            string('End month', 'endDate', { required: false, hint: 'Use YYYY-MM. Leave empty for Present; use the same month as the start for a one-month role.', pattern: ['^$|^[0-9]{4}-(0[1-9]|1[0-2])$', 'Use YYYY-MM or leave empty for Present.'] }),
+            text('Description', 'description', { required: false })
+          ]
+        }] }
       ]
     }]
   }]

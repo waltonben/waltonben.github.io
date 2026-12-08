@@ -513,6 +513,67 @@
                       "widget": "string"
                     }
                   ]
+                },
+                {
+                  "label": "Work experience",
+                  "name": "experience",
+                  "widget": "list",
+                  "required": false,
+                  "default": [],
+                  "collapsed": true,
+                  "summary": "{{fields.role}} · {{fields.company}}",
+                  "hint": "Add roles and use the ordering controls to put your most recent experience first.",
+                  "fields": [
+                    {
+                      "label": "Job title",
+                      "name": "role",
+                      "widget": "string"
+                    },
+                    {
+                      "label": "Company",
+                      "name": "company",
+                      "widget": "string"
+                    },
+                    {
+                      "label": "Employment type",
+                      "name": "employment",
+                      "widget": "string",
+                      "required": false,
+                      "hint": "Optional, e.g. Full-time."
+                    },
+                    {
+                      "label": "Location",
+                      "name": "location",
+                      "widget": "string",
+                      "required": false
+                    },
+                    {
+                      "label": "Start month",
+                      "name": "startDate",
+                      "widget": "string",
+                      "pattern": [
+                        "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                        "Use YYYY-MM, e.g. 2017-01."
+                      ]
+                    },
+                    {
+                      "label": "End month",
+                      "name": "endDate",
+                      "widget": "string",
+                      "required": false,
+                      "hint": "Use YYYY-MM. Leave empty for Present; use the same month as the start for a one-month role.",
+                      "pattern": [
+                        "^$|^[0-9]{4}-(0[1-9]|1[0-2])$",
+                        "Use YYYY-MM or leave empty for Present."
+                      ]
+                    },
+                    {
+                      "label": "Description",
+                      "name": "description",
+                      "widget": "text",
+                      "required": false
+                    }
+                  ]
                 }
               ]
             }
