@@ -125,11 +125,10 @@ onBeforeUnmount(() => {
     <main>
       <div class="intro">
         <h1>Currency converter</h1>
-        <p>Thai baht and Vietnamese dong to British pounds.</p>
+        <p>Thai baht and Vietnamese dong to GBP.</p>
       </div>
 
-      <section class="converter" aria-labelledby="convert-title">
-        <h2 id="convert-title">Convert to GBP</h2>
+      <section class="converter" aria-label="Convert to GBP">
         <div class="currency-picker" role="group" aria-label="Currency to convert">
           <button
             v-for="code in currencyCodes" :key="code" type="button"
@@ -156,15 +155,15 @@ onBeforeUnmount(() => {
         <p v-if="invalid" id="amount-error" class="error">{{ currency === 'VND' ? 'Enter a whole amount in dong.' : 'Enter an amount with up to two decimal places.' }}</p>
 
         <div class="gbp-panel">
-          <div class="result-heading"><label for="gbp-amount">British pounds</label><span class="result-code">GBP</span></div>
+          <label for="gbp-amount">GBP</label>
           <output id="gbp-amount" for="local-amount" aria-live="polite">{{ total === null ? '—' : pounds.format(total) }}</output>
           <p v-if="quote" class="exchange-rate">£1 ≈ {{ rateNumber.format(1 / quote.rate) }} {{ currency }}</p>
           <p v-else class="exchange-rate">Exchange rate unavailable</p>
         </div>
 
         <div class="quick">
-          <span>Quick amounts</span>
-          <div class="quick-values">
+          <span aria-hidden="true">Quick amounts</span>
+          <div class="quick-values" role="group" aria-label="Quick amounts">
             <button v-for="value in info.quick" :key="value" type="button" :aria-pressed="amount === value" @click="inputs[currency] = localNumber.format(value)">
               {{ localNumber.format(value) }}
             </button>
