@@ -53,6 +53,7 @@ async function refreshRates() {
   try {
     const next = await $fetch<Quotes>(feed, {
       query: { minute: Math.floor(Date.now() / 60_000) },
+      responseType: 'json',
       cache: 'no-store',
       timeout: 10_000,
       retry: 0,
