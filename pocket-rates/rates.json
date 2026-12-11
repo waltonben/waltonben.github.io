@@ -1,0 +1,16 @@
+{
+  "THB": {
+    "rate": 0.022743399865359074,
+    "quotedAt": "2026-12-11T10:20:00.000Z",
+    "checkedAt": null,
+    "pair": "GBP-THB",
+    "status": "saved"
+  },
+  "VND": {
+    "rate": 0.000029570672280363092,
+    "quotedAt": "2026-12-11T10:29:00.000Z",
+    "checkedAt": null,
+    "pair": "GBP-VND",
+    "status": "saved"
+  }
+}

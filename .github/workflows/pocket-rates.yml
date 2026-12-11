@@ -1,0 +1,67 @@
+name: Pocket Rates exchange rates
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pocket-rates-source/**'
+      - '.github/workflows/pocket-rates.yml'
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: pocket-rates-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Fetch and publish exchange rates
+        shell: bash
+        run: |
+          branch=pocket-rates-data
+          rates_file="$RUNNER_TEMP/pocket-rates.json"
+          branch_exists=false
+
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" > /dev/null; then
+            git fetch --depth=1 origin "refs/heads/$branch"
+            data_commit="$(git rev-parse FETCH_HEAD)"
+            git show "${data_commit}:rates.json" > "$rates_file"
+            branch_exists=true
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              exit "$status"
+            fi
+            cp pocket-rates-source/public/rates.json "$rates_file"
+          fi
+
+          node pocket-rates-source/scripts/refresh-rates.ts "$rates_file"
+
+          if [ "$branch_exists" = true ]; then
+            git switch --detach "$data_commit"
+          else
+            git switch --orphan "$branch"
+          fi
+
+          cp "$rates_file" rates.json
+          git add -- rates.json
+          if git diff --cached --quiet; then
+            echo "Exchange rates are unchanged."
+            exit 0
+          fi
+
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update Pocket Rates exchange rates'
+          git push origin "HEAD:refs/heads/$branch"

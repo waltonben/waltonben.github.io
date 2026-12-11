@@ -1,0 +1,16 @@
+{
+  "name": "pocket-rates",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt generate"
+  },
+  "engines": {
+    "node": "^22.0.0 || >=24.0.0"
+  },
+  "dependencies": {
+    "nuxt": "4.5.2"
+  }
+}
