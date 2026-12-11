@@ -85,11 +85,6 @@ function refreshOnReturn() {
   if (!document.hidden) void refreshRates()
 }
 
-function usePrice(value: number) {
-  inputs[currency.value] = localNumber.format(value)
-  amountInput.value?.focus()
-}
-
 watch(currency, storePreferences)
 onMounted(() => {
   try {
@@ -133,57 +128,53 @@ onBeforeUnmount(() => {
         <p>Thai baht and Vietnamese dong to British pounds.</p>
       </div>
 
-      <div class="workspace">
-        <section class="converter" aria-labelledby="convert-title">
-          <h2 id="convert-title">Convert to GBP</h2>
-          <div class="currency-picker" role="group" aria-label="Currency to convert">
-            <button
-              v-for="code in currencyCodes" :key="code" type="button"
-              :aria-pressed="currency === code" :class="{ active: currency === code }" @click="currency = code"
+      <section class="converter" aria-labelledby="convert-title">
+        <h2 id="convert-title">Convert to GBP</h2>
+        <div class="currency-picker" role="group" aria-label="Currency to convert">
+          <button
+            v-for="code in currencyCodes" :key="code" type="button"
+            :aria-pressed="currency === code" :class="{ active: currency === code }" @click="currency = code"
+          >
+            <span class="flag" :class="'flag-' + code.toLowerCase()" aria-hidden="true" />
+            <span>{{ currencies[code].country }}</span>
+            <small>{{ code }}</small>
+          </button>
+        </div>
+
+        <div class="amount-panel">
+          <label for="local-amount">{{ info.name }}</label>
+          <div class="amount-line">
+            <span class="amount-symbol" aria-hidden="true">{{ info.symbol }}</span>
+            <input
+              id="local-amount" ref="amountInput" v-model="inputs[currency]"
+              type="text" :inputmode="currency === 'THB' ? 'decimal' : 'numeric'" placeholder="0"
+              autocomplete="off" maxlength="24" :aria-invalid="invalid" :aria-describedby="invalid ? 'amount-error' : undefined"
             >
-              <span class="flag" :class="'flag-' + code.toLowerCase()" aria-hidden="true" />
-              <span>{{ currencies[code].country }}</span>
-              <small>{{ code }}</small>
+            <button v-if="inputs[currency]" type="button" class="clear" aria-label="Clear amount" @click="inputs[currency] = ''; amountInput?.focus()"><Glyph name="close" /></button>
+          </div>
+        </div>
+        <p v-if="invalid" id="amount-error" class="error">{{ currency === 'VND' ? 'Enter a whole amount in dong.' : 'Enter an amount with up to two decimal places.' }}</p>
+
+        <div class="gbp-panel">
+          <div class="result-heading"><label for="gbp-amount">British pounds</label><span class="result-code">GBP</span></div>
+          <output id="gbp-amount" for="local-amount" aria-live="polite">{{ total === null ? '—' : pounds.format(total) }}</output>
+          <p v-if="quote" class="exchange-rate">£1 ≈ {{ rateNumber.format(1 / quote.rate) }} {{ currency }}</p>
+          <p v-else class="exchange-rate">Exchange rate unavailable</p>
+        </div>
+
+        <div class="quick">
+          <span>Quick amounts</span>
+          <div class="quick-values">
+            <button v-for="value in info.quick" :key="value" type="button" :aria-pressed="amount === value" @click="inputs[currency] = localNumber.format(value)">
+              {{ localNumber.format(value) }}
             </button>
           </div>
-
-          <div class="amount-panel">
-            <label for="local-amount">{{ info.name }}</label>
-            <div class="amount-line">
-              <span class="amount-symbol" aria-hidden="true">{{ info.symbol }}</span>
-              <input
-                id="local-amount" ref="amountInput" v-model="inputs[currency]"
-                type="text" :inputmode="currency === 'THB' ? 'decimal' : 'numeric'" placeholder="0"
-                autocomplete="off" maxlength="24" :aria-invalid="invalid" :aria-describedby="invalid ? 'amount-error' : undefined"
-              >
-              <button v-if="inputs[currency]" type="button" class="clear" aria-label="Clear amount" @click="inputs[currency] = ''; amountInput?.focus()"><Glyph name="close" /></button>
-            </div>
-          </div>
-          <p v-if="invalid" id="amount-error" class="error">{{ currency === 'VND' ? 'Enter a whole amount in dong.' : 'Enter an amount with up to two decimal places.' }}</p>
-
-          <div class="gbp-panel">
-            <div class="result-heading"><label for="gbp-amount">British pounds</label><span class="result-code">GBP</span></div>
-            <output id="gbp-amount" for="local-amount" aria-live="polite">{{ total === null ? '—' : pounds.format(total) }}</output>
-            <p v-if="quote" class="exchange-rate">£1 ≈ {{ rateNumber.format(1 / quote.rate) }} {{ currency }}</p>
-            <p v-else class="exchange-rate">Exchange rate unavailable</p>
-          </div>
-
-          <div class="quick">
-            <span>Quick amounts</span>
-            <div class="quick-values">
-              <button v-for="value in info.quick" :key="value" type="button" :aria-pressed="amount === value" @click="inputs[currency] = localNumber.format(value)">
-                {{ localNumber.format(value) }}
-              </button>
-            </div>
-          </div>
-          <div class="quote-meta">
-            <a :href="financeUrl(quote?.pair ?? currency + '-GBP')" target="_blank" rel="noopener">Google Finance</a>
-            <span v-if="updated" role="status" :class="{ 'saved-rate': quote?.status === 'saved' }">{{ updated }}</span>
-          </div>
-        </section>
-
-        <PriceScanner :currency="currency" :rate="quote?.rate ?? null" @use="usePrice" />
-      </div>
+        </div>
+        <div class="quote-meta">
+          <a :href="financeUrl(quote?.pair ?? currency + '-GBP')" target="_blank" rel="noopener">Google Finance</a>
+          <span v-if="updated" role="status" :class="{ 'saved-rate': quote?.status === 'saved' }">{{ updated }}</span>
+        </div>
+      </section>
     </main>
     <footer>Indicative exchange rates. Your card or cash rate may differ.</footer>
   </div>

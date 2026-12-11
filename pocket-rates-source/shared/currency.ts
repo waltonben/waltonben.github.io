@@ -1,6 +1,6 @@
 export const currencies = {
-  THB: { country: 'Thailand', name: 'Thai baht', symbol: '฿', quick: [100, 500, 1000, 2000], example: 350 },
-  VND: { country: 'Vietnam', name: 'Vietnamese dong', symbol: '₫', quick: [50000, 100000, 200000, 500000], example: 150000 },
+  THB: { country: 'Thailand', name: 'Thai baht', symbol: '฿', quick: [100, 500, 1000, 2000] },
+  VND: { country: 'Vietnam', name: 'Vietnamese dong', symbol: '₫', quick: [50000, 100000, 200000, 500000] },
 } as const
 
 export type Currency = keyof typeof currencies

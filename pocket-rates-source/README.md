@@ -1,6 +1,6 @@
 # Pocket Rates
 
-Pocket Rates is a Nuxt currency converter for Thai baht and Vietnamese dong to British pounds. The price scanner runs OCR in the browser. Open the HTTPS site on your phone, choose a currency and capture a price tag or select a photo.
+Pocket Rates is a Nuxt currency converter for Thai baht and Vietnamese dong to British pounds.
 
 ## Develop
 
