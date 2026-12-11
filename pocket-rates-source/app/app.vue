@@ -155,10 +155,12 @@ onBeforeUnmount(() => {
         <p v-if="invalid" id="amount-error" class="error">{{ currency === 'VND' ? 'Enter a whole amount in dong.' : 'Enter an amount with up to two decimal places.' }}</p>
 
         <div class="gbp-panel">
-          <label for="gbp-amount">GBP</label>
+          <div class="result-heading">
+            <label for="gbp-amount">GBP</label>
+            <p v-if="quote" class="exchange-rate">£1 ≈ {{ rateNumber.format(1 / quote.rate) }} {{ currency }}</p>
+            <p v-else class="exchange-rate">Exchange rate unavailable</p>
+          </div>
           <output id="gbp-amount" for="local-amount" aria-live="polite">{{ total === null ? '—' : pounds.format(total) }}</output>
-          <p v-if="quote" class="exchange-rate">£1 ≈ {{ rateNumber.format(1 / quote.rate) }} {{ currency }}</p>
-          <p v-else class="exchange-rate">Exchange rate unavailable</p>
         </div>
 
         <div class="quick">
@@ -175,6 +177,6 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </main>
-    <footer>Indicative exchange rates. Your card or cash rate may differ.</footer>
+    <footer>Your card or cash rate may differ.</footer>
   </div>
 </template>
